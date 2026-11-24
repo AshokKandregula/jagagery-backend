@@ -1,0 +1,13 @@
+# Jagagery backend — Python dependencies
+# Install all of these into the active venv with:
+#   pip install -r requirements.txt
+#
+# Only DIRECT dependencies are listed here (the ones we chose on purpose).
+# pip automatically pulls in their sub-dependencies (asgiref, sqlparse, tzdata, etc.).
+# Versions are pinned with == so every machine gets the exact same build.
+
+Django==6.0.6            # Web framework: ORM, admin, URL routing, migrations
+psycopg[binary]==3.3.4   # PostgreSQL driver (binary = precompiled, no C compiler needed)
+python-dotenv==1.2.2     # Loads secrets from a .env file, keeping them out of git
+djangorestframework==3.17.1  # REST API toolkit: serializers, viewsets, routers, browsable API
+drf-spectacular==0.28.0      # Generates the OpenAPI 3 schema (the contract for all frontends)

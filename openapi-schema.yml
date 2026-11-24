@@ -1,0 +1,3518 @@
+openapi: 3.0.3
+info:
+  title: Anakapalli Jaggery API
+  version: 0.1.0
+  description: Public catalog, phone-OTP auth (DPDP), checkout, payments, fulfilment
+    tracking, and provenance certificates.
+paths:
+  /api/addresses/:
+    get:
+      operationId: api_addresses_list
+      description: CRUD for the current customer's saved addresses.
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Address'
+          description: ''
+    post:
+      operationId: api_addresses_create
+      description: CRUD for the current customer's saved addresses.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Address'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Address'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Address'
+        required: true
+      security:
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+  /api/addresses/{id}/:
+    get:
+      operationId: api_addresses_retrieve
+      description: CRUD for the current customer's saved addresses.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+    put:
+      operationId: api_addresses_update
+      description: CRUD for the current customer's saved addresses.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Address'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Address'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Address'
+        required: true
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+    patch:
+      operationId: api_addresses_partial_update
+      description: CRUD for the current customer's saved addresses.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAddress'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAddress'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAddress'
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+    delete:
+      operationId: api_addresses_destroy
+      description: CRUD for the current customer's saved addresses.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/auth/me/:
+    get:
+      operationId: api_auth_me_retrieve
+      description: 'Step 3: return the currently-authenticated customer (proves the
+        token works).'
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+          description: ''
+  /api/auth/otp/request/:
+    post:
+      operationId: api_auth_otp_request_create
+      description: 'Step 1: generate a one-time code for a phone number.'
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OtpRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OtpRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '201':
+          description: No response body
+  /api/auth/otp/verify/:
+    post:
+      operationId: api_auth_otp_verify_create
+      description: 'Step 2: check the code, capture consent, create/find the customer,
+        return a token.'
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerify'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OtpVerify'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OtpVerify'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+          description: ''
+  /api/batches/{batch_code}/certificate/:
+    get:
+      operationId: api_batches_certificate_retrieve
+      parameters:
+      - in: path
+        name: batch_code
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/orders/:
+    get:
+      operationId: api_orders_list
+      description: Place an order (create), then list/retrieve your own orders.
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderRead'
+          description: ''
+    post:
+      operationId: api_orders_create
+      description: Place an order (create), then list/retrieve your own orders.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+        required: true
+      security:
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderCreate'
+          description: ''
+  /api/orders/{order_id}/tracking/:
+    get:
+      operationId: api_orders_tracking_retrieve
+      parameters:
+      - in: path
+        name: order_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/orders/{id}/:
+    get:
+      operationId: api_orders_retrieve
+      description: Place an order (create), then list/retrieve your own orders.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderRead'
+          description: ''
+  /api/payments/:
+    post:
+      operationId: api_payments_create
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Payment'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Payment'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Payment'
+        required: true
+      security:
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
+  /api/payments/{id}/confirm/:
+    post:
+      operationId: api_payments_confirm_create
+      description: Simulate the gateway telling us the payment succeeded.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Payment'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Payment'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Payment'
+        required: true
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
+  /api/products/:
+    get:
+      operationId: api_products_list
+      description: |-
+        Public, read-only catalog API: list published products and view one.
+
+        ReadOnlyModelViewSet gives us two endpoints automatically:
+          - GET /api/products/      -> list
+          - GET /api/products/{id}/ -> detail
+      tags:
+      - api
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+          description: ''
+  /api/products/{id}/:
+    get:
+      operationId: api_products_retrieve
+      description: |-
+        Public, read-only catalog API: list published products and view one.
+
+        ReadOnlyModelViewSet gives us two endpoints automatically:
+          - GET /api/products/      -> list
+          - GET /api/products/{id}/ -> detail
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this product.
+        required: true
+      tags:
+      - api
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/staff/auth/login/:
+    post:
+      operationId: api_staff_auth_login_create
+      description: |-
+        Exchange a username + password for a staff token.
+
+        Only users with `is_staff=True` are allowed a token. A wrong password (or unknown
+        user) is a 400; a correct password on a non-staff account is a 403 — different
+        failures, different codes, so the admin app can message them appropriately.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffLogin'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffLogin'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffLogin'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAuthResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+  /api/staff/auth/me/:
+    get:
+      operationId: api_staff_auth_me_retrieve
+      description: Return the currently-authenticated staff user (proves the token
+        works).
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUser'
+          description: ''
+  /api/staff/auth/signup/:
+    post:
+      operationId: api_staff_auth_signup_create
+      description: Claim the durable bootstrap and create exactly the first staff
+        account.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffSignup'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffSignup'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffSignup'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAuthResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffSignupError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+  /api/staff/batches/:
+    get:
+      operationId: api_staff_batches_list
+      description: List and record produced lots (batches). Newest first (model Meta
+        ordering).
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffBatch'
+          description: ''
+    post:
+      operationId: api_staff_batches_create
+      description: List and record produced lots (batches). Newest first (model Meta
+        ordering).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffBatch'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffBatch'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffBatch'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffBatch'
+          description: ''
+  /api/staff/batches/{id}/:
+    get:
+      operationId: api_staff_batches_retrieve
+      description: List and record produced lots (batches). Newest first (model Meta
+        ordering).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this batch.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffBatch'
+          description: ''
+  /api/staff/batches/{id}/close/:
+    post:
+      operationId: api_staff_batches_close_create
+      description: List and record produced lots (batches). Newest first (model Meta
+        ordering).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this batch.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffBatch'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffBatch'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffBatch'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffBatch'
+          description: ''
+  /api/staff/batches/{id}/lot-record/:
+    get:
+      operationId: api_staff_batches_lot_record_retrieve
+      description: List and record produced lots (batches). Newest first (model Meta
+        ordering).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this batch.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLotRecord'
+          description: ''
+  /api/staff/coupons/:
+    get:
+      operationId: api_staff_coupons_list
+      description: 'Full CRUD for discount codes (design: HARVEST10).'
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffCoupon'
+          description: ''
+    post:
+      operationId: api_staff_coupons_create
+      description: 'Full CRUD for discount codes (design: HARVEST10).'
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffCoupon'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffCoupon'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffCoupon'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCoupon'
+          description: ''
+  /api/staff/coupons/{id}/:
+    get:
+      operationId: api_staff_coupons_retrieve
+      description: 'Full CRUD for discount codes (design: HARVEST10).'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this coupon.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCoupon'
+          description: ''
+    put:
+      operationId: api_staff_coupons_update
+      description: 'Full CRUD for discount codes (design: HARVEST10).'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this coupon.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffCoupon'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffCoupon'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffCoupon'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCoupon'
+          description: ''
+    patch:
+      operationId: api_staff_coupons_partial_update
+      description: 'Full CRUD for discount codes (design: HARVEST10).'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this coupon.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffCoupon'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffCoupon'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffCoupon'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCoupon'
+          description: ''
+    delete:
+      operationId: api_staff_coupons_destroy
+      description: 'Full CRUD for discount codes (design: HARVEST10).'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this coupon.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/staff/dashboard/:
+    get:
+      operationId: api_staff_dashboard_retrieve
+      description: One query surface for the task-first mill overview.
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDashboard'
+          description: ''
+  /api/staff/inventory/:
+    get:
+      operationId: api_staff_inventory_list
+      description: List stock rows and adjust their quantity (PATCH {quantity}).
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffInventory'
+          description: ''
+    post:
+      operationId: api_staff_inventory_create
+      description: Serialize capacity checks per lot and translate uniqueness races.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffInventory'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffInventory'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffInventory'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffInventory'
+          description: ''
+  /api/staff/inventory/{id}/:
+    get:
+      operationId: api_staff_inventory_retrieve
+      description: List stock rows and adjust their quantity (PATCH {quantity}).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this inventory item.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffInventory'
+          description: ''
+    put:
+      operationId: api_staff_inventory_update
+      description: Lock affected lots before recalculating their allocated mass.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this inventory item.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffInventory'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffInventory'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffInventory'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffInventory'
+          description: ''
+    patch:
+      operationId: api_staff_inventory_partial_update
+      description: List stock rows and adjust their quantity (PATCH {quantity}).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this inventory item.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffInventory'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffInventory'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffInventory'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffInventory'
+          description: ''
+  /api/staff/lab-reports/:
+    get:
+      operationId: api_staff_lab_reports_list
+      description: Optional lab evidence; clearance controls certificate publication,
+        not sales.
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffLabReport'
+          description: ''
+    post:
+      operationId: api_staff_lab_reports_create
+      description: Optional lab evidence; clearance controls certificate publication,
+        not sales.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffLabReport'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffLabReport'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffLabReport'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLabReport'
+          description: ''
+  /api/staff/lab-reports/{id}/:
+    get:
+      operationId: api_staff_lab_reports_retrieve
+      description: Optional lab evidence; clearance controls certificate publication,
+        not sales.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this lab report.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLabReport'
+          description: ''
+    put:
+      operationId: api_staff_lab_reports_update
+      description: Optional lab evidence; clearance controls certificate publication,
+        not sales.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this lab report.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffLabReport'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffLabReport'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffLabReport'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLabReport'
+          description: ''
+    patch:
+      operationId: api_staff_lab_reports_partial_update
+      description: Optional lab evidence; clearance controls certificate publication,
+        not sales.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this lab report.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffLabReport'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffLabReport'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffLabReport'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLabReport'
+          description: ''
+  /api/staff/lot-origins/:
+    get:
+      operationId: api_staff_lot_origins_list
+      description: Provenance (mill + farms) printed on the Certificate of Origin.
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffLotOrigin'
+          description: ''
+    post:
+      operationId: api_staff_lot_origins_create
+      description: Provenance (mill + farms) printed on the Certificate of Origin.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffLotOrigin'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffLotOrigin'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffLotOrigin'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLotOrigin'
+          description: ''
+  /api/staff/lot-origins/{id}/:
+    get:
+      operationId: api_staff_lot_origins_retrieve
+      description: Provenance (mill + farms) printed on the Certificate of Origin.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this lot origin.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLotOrigin'
+          description: ''
+    put:
+      operationId: api_staff_lot_origins_update
+      description: Provenance (mill + farms) printed on the Certificate of Origin.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this lot origin.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffLotOrigin'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffLotOrigin'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffLotOrigin'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLotOrigin'
+          description: ''
+    patch:
+      operationId: api_staff_lot_origins_partial_update
+      description: Provenance (mill + farms) printed on the Certificate of Origin.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this lot origin.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffLotOrigin'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffLotOrigin'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffLotOrigin'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffLotOrigin'
+          description: ''
+  /api/staff/orders/:
+    get:
+      operationId: api_staff_orders_list
+      description: |-
+        The mill's order queue: list/retrieve EVERY order and advance its status.
+
+        Unlike the customer `OrderViewSet` (scoped to `request.user`), this queryset is
+        deliberately unscoped — a staff member sees all customers' orders.
+
+        We accept BOTH staff and customer tokens on this view *on purpose*: a customer token
+        authenticates successfully but fails the IsStaff permission, yielding a 403 (not a
+        401). That lets the admin app distinguish "you're signed out" from "you're not staff".
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderRead'
+          description: ''
+  /api/staff/orders/{id}/:
+    get:
+      operationId: api_staff_orders_retrieve
+      description: |-
+        The mill's order queue: list/retrieve EVERY order and advance its status.
+
+        Unlike the customer `OrderViewSet` (scoped to `request.user`), this queryset is
+        deliberately unscoped — a staff member sees all customers' orders.
+
+        We accept BOTH staff and customer tokens on this view *on purpose*: a customer token
+        authenticates successfully but fails the IsStaff permission, yielding a 403 (not a
+        401). That lets the admin app distinguish "you're signed out" from "you're not staff".
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this order.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderRead'
+          description: ''
+    put:
+      operationId: api_staff_orders_update
+      description: 'Handle PATCH/PUT: validate + apply a single status transition.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this order.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffOrderStatus'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffOrderStatus'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffOrderStatus'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderRead'
+          description: ''
+    patch:
+      operationId: api_staff_orders_partial_update
+      description: |-
+        The mill's order queue: list/retrieve EVERY order and advance its status.
+
+        Unlike the customer `OrderViewSet` (scoped to `request.user`), this queryset is
+        deliberately unscoped — a staff member sees all customers' orders.
+
+        We accept BOTH staff and customer tokens on this view *on purpose*: a customer token
+        authenticates successfully but fails the IsStaff permission, yielding a 403 (not a
+        401). That lets the admin app distinguish "you're signed out" from "you're not staff".
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this order.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrderRead'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedOrderRead'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedOrderRead'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderRead'
+          description: ''
+  /api/staff/production-steps/:
+    get:
+      operationId: api_staff_production_steps_list
+      description: The cane -> block production log for a lot.
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffProductionStep'
+          description: ''
+    post:
+      operationId: api_staff_production_steps_create
+      description: The cane -> block production log for a lot.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffProductionStep'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffProductionStep'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffProductionStep'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductionStep'
+          description: ''
+  /api/staff/production-steps/{id}/:
+    get:
+      operationId: api_staff_production_steps_retrieve
+      description: The cane -> block production log for a lot.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this production step.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductionStep'
+          description: ''
+    put:
+      operationId: api_staff_production_steps_update
+      description: The cane -> block production log for a lot.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this production step.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffProductionStep'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffProductionStep'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffProductionStep'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductionStep'
+          description: ''
+    patch:
+      operationId: api_staff_production_steps_partial_update
+      description: The cane -> block production log for a lot.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this production step.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductionStep'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductionStep'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductionStep'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductionStep'
+          description: ''
+    delete:
+      operationId: api_staff_production_steps_destroy
+      description: The cane -> block production log for a lot.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this production step.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/staff/products/:
+    get:
+      operationId: api_staff_products_list
+      description: |-
+        Catalog management for staff: see EVERY product (drafts included) and toggle live.
+
+        The public catalog (`catalog.ProductViewSet`) shows only `is_published=True`. Staff
+        need the opposite — the drafts too — so they can prepare and then publish them.
+
+        Publishing goes through explicit actions so catalog validation is consistent while
+        stock arrival and lot compliance remain independent concerns.
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+          description: ''
+    post:
+      operationId: api_staff_products_create
+      description: Atomically create one forced-draft product and all requested variants.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffProductCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffProductCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffProductCreate'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductCreateError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+  /api/staff/products/{id}/:
+    get:
+      operationId: api_staff_products_retrieve
+      description: |-
+        Catalog management for staff: see EVERY product (drafts included) and toggle live.
+
+        The public catalog (`catalog.ProductViewSet`) shows only `is_published=True`. Staff
+        need the opposite — the drafts too — so they can prepare and then publish them.
+
+        Publishing goes through explicit actions so catalog validation is consistent while
+        stock arrival and lot compliance remain independent concerns.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this product.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/staff/products/{id}/publish/:
+    post:
+      operationId: api_staff_products_publish_create
+      description: Take a catalog-valid product live independently of operational
+        stock.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Product'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Product'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/staff/products/{id}/unpublish/:
+    post:
+      operationId: api_staff_products_unpublish_create
+      description: Take a product offline. Always allowed (no gate on hiding something).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Product'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Product'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/staff/wholesale-quotes/:
+    get:
+      operationId: api_staff_wholesale_quotes_list
+      description: |-
+        Shared auth/permission config for staff CRUD viewsets.
+
+        Accepting BOTH token schemes lets a signed-in customer get a clean 403 (not 401) —
+        the same 401-vs-403 behaviour used by the orders queue.
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffWholesaleQuote'
+          description: ''
+    post:
+      operationId: api_staff_wholesale_quotes_create
+      description: |-
+        Shared auth/permission config for staff CRUD viewsets.
+
+        Accepting BOTH token schemes lets a signed-in customer get a clean 403 (not 401) —
+        the same 401-vs-403 behaviour used by the orders queue.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffWholesaleQuote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffWholesaleQuote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffWholesaleQuote'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffWholesaleQuote'
+          description: ''
+  /api/staff/wholesale-quotes/{id}/:
+    get:
+      operationId: api_staff_wholesale_quotes_retrieve
+      description: |-
+        Shared auth/permission config for staff CRUD viewsets.
+
+        Accepting BOTH token schemes lets a signed-in customer get a clean 403 (not 401) —
+        the same 401-vs-403 behaviour used by the orders queue.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this wholesale quote.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffWholesaleQuote'
+          description: ''
+    put:
+      operationId: api_staff_wholesale_quotes_update
+      description: |-
+        Shared auth/permission config for staff CRUD viewsets.
+
+        Accepting BOTH token schemes lets a signed-in customer get a clean 403 (not 401) —
+        the same 401-vs-403 behaviour used by the orders queue.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this wholesale quote.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffWholesaleQuote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffWholesaleQuote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffWholesaleQuote'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffWholesaleQuote'
+          description: ''
+    patch:
+      operationId: api_staff_wholesale_quotes_partial_update
+      description: |-
+        Shared auth/permission config for staff CRUD viewsets.
+
+        Accepting BOTH token schemes lets a signed-in customer get a clean 403 (not 401) —
+        the same 401-vs-403 behaviour used by the orders queue.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this wholesale quote.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffWholesaleQuote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffWholesaleQuote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffWholesaleQuote'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffWholesaleQuote'
+          description: ''
+    delete:
+      operationId: api_staff_wholesale_quotes_destroy
+      description: |-
+        Shared auth/permission config for staff CRUD viewsets.
+
+        Accepting BOTH token schemes lets a signed-in customer get a clean 403 (not 401) —
+        the same 401-vs-403 behaviour used by the orders queue.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this wholesale quote.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/wholesale-quotes/:
+    post:
+      operationId: api_wholesale_quotes_create
+      description: Public enquiry endpoint; staff owns quote pricing and status changes.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WholesaleQuote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/WholesaleQuote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/WholesaleQuote'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WholesaleQuote'
+          description: ''
+components:
+  schemas:
+    Address:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 20
+        line:
+          type: string
+          maxLength: 255
+        city:
+          type: string
+          maxLength: 80
+        pincode:
+          type: string
+          maxLength: 10
+        state:
+          type: string
+          maxLength: 80
+      required:
+      - city
+      - id
+      - line
+      - name
+      - phone
+      - pincode
+      - state
+    CurrentLot:
+      type: object
+      description: Typed public lot proof shared by product and variant responses.
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        pressed_on:
+          type: string
+          format: date
+        best_before:
+          type: string
+          format: date
+        pressed_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        remaining_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        purity_note:
+          type: string
+        sulphur:
+          type: string
+          nullable: true
+        moisture_pct:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,1})?$
+          nullable: true
+        lab:
+          type: string
+        mill:
+          type: string
+        farms:
+          type: string
+      required:
+      - best_before
+      - code
+      - farms
+      - id
+      - lab
+      - mill
+      - moisture_pct
+      - pressed_kg
+      - pressed_on
+      - purity_note
+      - remaining_kg
+      - sulphur
+    Customer:
+      type: object
+      description: Public view of a customer (never exposes tokens or consent internals).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        phone:
+          type: string
+          maxLength: 20
+        name:
+          type: string
+          maxLength: 120
+      required:
+      - id
+      - phone
+    FormEnum:
+      enum:
+      - POWDER
+      - CUBES
+      - BLOCK
+      - LIQUID
+      type: string
+      description: |-
+        * `POWDER` - Powder
+        * `CUBES` - Cubes
+        * `BLOCK` - Block
+        * `LIQUID` - Liquid
+    JaggeryTypeEnum:
+      enum:
+      - SUGARCANE
+      - PALM
+      - COCONUT
+      type: string
+      description: |-
+        * `SUGARCANE` - Sugarcane
+        * `PALM` - Palm
+        * `COCONUT` - Coconut
+    OrderCreate:
+      type: object
+      description: Validates a checkout request and builds the Order with server-side
+        totals.
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemInput'
+        address:
+          $ref: '#/components/schemas/Address'
+        coupon:
+          type: string
+        payment_method:
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          default: UPI
+      required:
+      - address
+      - items
+    OrderItemInput:
+      type: object
+      properties:
+        variant:
+          type: integer
+        quantity:
+          type: integer
+          minimum: 1
+      required:
+      - quantity
+      - variant
+    OrderItemRead:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        variant:
+          type: integer
+        variant_sku:
+          type: string
+          readOnly: true
+        product_name:
+          type: string
+          readOnly: true
+        form:
+          type: string
+          readOnly: true
+        pack_size_grams:
+          type: integer
+          readOnly: true
+        lot_code:
+          type: string
+          readOnly: true
+          nullable: true
+        quantity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        line_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+      required:
+      - form
+      - id
+      - line_total
+      - lot_code
+      - pack_size_grams
+      - product_name
+      - quantity
+      - unit_price
+      - variant
+      - variant_sku
+    OrderRead:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 20
+        status:
+          $ref: '#/components/schemas/Status74dEnum'
+        status_display:
+          type: string
+          readOnly: true
+        payment_method:
+          $ref: '#/components/schemas/PaymentMethodEnum'
+        ship_name:
+          type: string
+          maxLength: 120
+        ship_phone:
+          type: string
+          maxLength: 20
+        ship_line:
+          type: string
+          maxLength: 255
+        ship_city:
+          type: string
+          maxLength: 80
+        ship_pincode:
+          type: string
+          maxLength: 10
+        ship_state:
+          type: string
+          maxLength: 80
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        discount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        shipping:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        coupon_code:
+          type: string
+          maxLength: 30
+        reserved_kg:
+          type: string
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemRead'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - items
+      - reserved_kg
+      - ship_city
+      - ship_line
+      - ship_name
+      - ship_phone
+      - ship_pincode
+      - ship_state
+      - status_display
+    OtpRequest:
+      type: object
+      description: 'Body for ''send me a code'': just the phone number.'
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+      required:
+      - phone
+    OtpVerify:
+      type: object
+      description: 'Body for ''here is my code'': phone + code + the two consent flags.'
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+        code:
+          type: string
+          maxLength: 6
+        consent_fulfilment:
+          type: boolean
+        consent_marketing:
+          type: boolean
+          default: false
+      required:
+      - code
+      - consent_fulfilment
+      - phone
+    PatchedAddress:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 20
+        line:
+          type: string
+          maxLength: 255
+        city:
+          type: string
+          maxLength: 80
+        pincode:
+          type: string
+          maxLength: 10
+        state:
+          type: string
+          maxLength: 80
+    PatchedOrderRead:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 20
+        status:
+          $ref: '#/components/schemas/Status74dEnum'
+        status_display:
+          type: string
+          readOnly: true
+        payment_method:
+          $ref: '#/components/schemas/PaymentMethodEnum'
+        ship_name:
+          type: string
+          maxLength: 120
+        ship_phone:
+          type: string
+          maxLength: 20
+        ship_line:
+          type: string
+          maxLength: 255
+        ship_city:
+          type: string
+          maxLength: 80
+        ship_pincode:
+          type: string
+          maxLength: 10
+        ship_state:
+          type: string
+          maxLength: 80
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        discount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        shipping:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        coupon_code:
+          type: string
+          maxLength: 30
+        reserved_kg:
+          type: string
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemRead'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedStaffCoupon:
+      type: object
+      description: A discount code (percentage OR flat amount off, with a minimum
+        subtotal).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 30
+        percent_off:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+        amount_off:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          nullable: true
+        min_subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        is_active:
+          type: boolean
+    PatchedStaffInventory:
+      type: object
+      description: How much of a variant sits in a batch. Staff create rows and adjust
+        `quantity`.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        variant:
+          type: integer
+        variant_label:
+          type: string
+          readOnly: true
+        batch:
+          type: integer
+        batch_code:
+          type: string
+          readOnly: true
+        product_name:
+          type: string
+          readOnly: true
+        sku:
+          type: string
+          readOnly: true
+          nullable: true
+        form:
+          type: string
+          readOnly: true
+        pack_size_grams:
+          type: integer
+          readOnly: true
+        quantity:
+          type: integer
+          minimum: 0
+        allocated_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+        is_sellable:
+          type: boolean
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedStaffLabReport:
+      type: object
+      description: Optional lab evidence; clearance does not control commerce sellability.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        batch:
+          type: integer
+        batch_code:
+          type: string
+          readOnly: true
+        lab_name:
+          type: string
+          maxLength: 120
+        report_date:
+          type: string
+          format: date
+        sulphur_detected:
+          type: boolean
+        sulphur_label:
+          type: string
+          readOnly: true
+        moisture_pct:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,1})?$
+          nullable: true
+        best_before:
+          type: string
+          format: date
+          nullable: true
+        fssai_licence:
+          type: string
+          maxLength: 30
+        is_cleared:
+          type: boolean
+    PatchedStaffLotOrigin:
+      type: object
+      description: Provenance facts printed on the Certificate of Origin.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        batch:
+          type: integer
+        mill:
+          type: string
+          maxLength: 160
+        farms:
+          type: string
+          maxLength: 255
+    PatchedStaffProductionStep:
+      type: object
+      description: One stop in the lot's making (the cane -> block log).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        batch:
+          type: integer
+        label:
+          type: string
+          maxLength: 120
+        detail:
+          type: string
+          maxLength: 200
+        happened_on:
+          type: string
+          format: date
+    PatchedStaffWholesaleQuote:
+      type: object
+      description: Staff may update commercial fields that public enquiry creation
+        leaves blank.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        business_name:
+          type: string
+          maxLength: 160
+        contact_name:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 20
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        quantity_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        product_form:
+          $ref: '#/components/schemas/ProductFormEnum'
+        status:
+          $ref: '#/components/schemas/Status572Enum'
+        status_display:
+          type: string
+          readOnly: true
+        quote_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+        expires_on:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    Payment:
+      type: object
+      description: Read view of a payment.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        order:
+          type: integer
+        provider:
+          $ref: '#/components/schemas/ProviderEnum'
+        status:
+          $ref: '#/components/schemas/PaymentStatusEnum'
+        handling_fee:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        provider_ref:
+          type: string
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - amount
+      - created_at
+      - id
+      - order
+      - provider
+    PaymentMethodEnum:
+      enum:
+      - UPI
+      - CARD
+      - NETBANKING
+      - COD
+      type: string
+      description: |-
+        * `UPI` - UPI
+        * `CARD` - Card
+        * `NETBANKING` - Net banking
+        * `COD` - Cash on delivery
+    PaymentStatusEnum:
+      enum:
+      - PENDING
+      - PAID
+      - FAILED
+      type: string
+      description: |-
+        * `PENDING` - Pending
+        * `PAID` - Paid
+        * `FAILED` - Failed
+    Product:
+      type: object
+      description: Turns a Product into JSON, with its variants nested inside.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 200
+        jaggery_type:
+          $ref: '#/components/schemas/JaggeryTypeEnum'
+        jaggery_type_display:
+          type: string
+          readOnly: true
+        description:
+          type: string
+        subtitle:
+          type: string
+          maxLength: 180
+        use_cases: {}
+        nutrition: {}
+        rating:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,1}(?:\.\d{0,1})?$
+        review_count:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        is_published:
+          type: boolean
+        is_available:
+          type: boolean
+          readOnly: true
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductVariant'
+          readOnly: true
+        current_lot:
+          allOf:
+          - $ref: '#/components/schemas/CurrentLot'
+          nullable: true
+          readOnly: true
+      required:
+      - current_lot
+      - id
+      - is_available
+      - jaggery_type_display
+      - name
+      - variants
+    ProductFormEnum:
+      enum:
+      - POWDER
+      - CUBES
+      - BLOCK
+      - LIQUID
+      type: string
+      description: |-
+        * `POWDER` - Powder
+        * `CUBES` - Cubes
+        * `BLOCK` - Block
+        * `LIQUID` - Liquid
+    ProductVariant:
+      type: object
+      description: 'Turns a ProductVariant into JSON (a single pack: size, price,
+        etc.).'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        sku:
+          type: string
+          nullable: true
+          maxLength: 30
+        form:
+          $ref: '#/components/schemas/FormEnum'
+        form_display:
+          type: string
+          readOnly: true
+        pack_size_grams:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Net weight in grams, e.g. 500
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        mrp:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        is_sample:
+          type: boolean
+        is_active:
+          type: boolean
+        is_available:
+          type: boolean
+          readOnly: true
+        available_quantity:
+          type: integer
+          readOnly: true
+        current_lot:
+          allOf:
+          - $ref: '#/components/schemas/CurrentLot'
+          nullable: true
+          readOnly: true
+      required:
+      - available_quantity
+      - current_lot
+      - form_display
+      - id
+      - is_available
+      - mrp
+      - pack_size_grams
+      - price
+    ProviderEnum:
+      enum:
+      - RAZORPAY
+      - COD
+      type: string
+      description: |-
+        * `RAZORPAY` - Razorpay
+        * `COD` - Cash on delivery
+    StaffAuthResponse:
+      type: object
+      description: Shared success envelope returned by staff signup and sign-in.
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/StaffUser'
+      required:
+      - token
+      - user
+    StaffBatch:
+      type: object
+      description: A produced lot. Staff can create batches and read the computed
+        is_expired flag.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        batch_code:
+          type: string
+          maxLength: 50
+        manufactured_on:
+          type: string
+          format: date
+        expires_on:
+          type: string
+          format: date
+        purity_note:
+          type: string
+          description: Lab/quality statement shown to customers
+        pressed_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        remaining_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        status:
+          $ref: '#/components/schemas/StaffBatchStatusEnum'
+        is_expired:
+          type: boolean
+          readOnly: true
+      required:
+      - batch_code
+      - expires_on
+      - id
+      - is_expired
+      - manufactured_on
+      - pressed_kg
+      - remaining_kg
+    StaffBatchStatusEnum:
+      enum:
+      - OPEN
+      - CLOSED
+      type: string
+      description: |-
+        * `OPEN` - Open
+        * `CLOSED` - Closed
+    StaffCoupon:
+      type: object
+      description: A discount code (percentage OR flat amount off, with a minimum
+        subtotal).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 30
+        percent_off:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          nullable: true
+        amount_off:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          nullable: true
+        min_subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        is_active:
+          type: boolean
+      required:
+      - code
+      - id
+    StaffDashboard:
+      type: object
+      properties:
+        orders_today:
+          $ref: '#/components/schemas/StaffDashboardOrdersToday'
+        revenue_today:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        open_lot:
+          allOf:
+          - $ref: '#/components/schemas/StaffDashboardOpenLot'
+          nullable: true
+        low_stock_skus:
+          type: integer
+        near_expiry_lots:
+          type: integer
+        unallocated_lots:
+          type: integer
+        queue:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffDashboardQueue'
+        alerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffDashboardAlert'
+      required:
+      - alerts
+      - low_stock_skus
+      - near_expiry_lots
+      - open_lot
+      - orders_today
+      - queue
+      - revenue_today
+      - unallocated_lots
+    StaffDashboardAlert:
+      type: object
+      properties:
+        kind:
+          type: string
+        message:
+          type: string
+        resource_id:
+          type: integer
+      required:
+      - kind
+      - message
+    StaffDashboardOpenLot:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        product_names:
+          type: array
+          items:
+            type: string
+        pressed_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        remaining_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        percent_left:
+          type: number
+          format: double
+      required:
+      - code
+      - id
+      - percent_left
+      - pressed_kg
+      - product_names
+      - remaining_kg
+    StaffDashboardOrdersToday:
+      type: object
+      properties:
+        total:
+          type: integer
+        paid:
+          type: integer
+        cod:
+          type: integer
+      required:
+      - cod
+      - paid
+      - total
+    StaffDashboardQueue:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        customer_name:
+          type: string
+        items:
+          type: integer
+        items_summary:
+          type: string
+        value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        status:
+          type: string
+        status_display:
+          type: string
+      required:
+      - code
+      - customer_name
+      - id
+      - items
+      - items_summary
+      - status
+      - status_display
+      - value
+    StaffDetail:
+      type: object
+      description: A single API detail message, used for closed registration and auth
+        failures.
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    StaffInventory:
+      type: object
+      description: How much of a variant sits in a batch. Staff create rows and adjust
+        `quantity`.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        variant:
+          type: integer
+        variant_label:
+          type: string
+          readOnly: true
+        batch:
+          type: integer
+        batch_code:
+          type: string
+          readOnly: true
+        product_name:
+          type: string
+          readOnly: true
+        sku:
+          type: string
+          readOnly: true
+          nullable: true
+        form:
+          type: string
+          readOnly: true
+        pack_size_grams:
+          type: integer
+          readOnly: true
+        quantity:
+          type: integer
+          minimum: 0
+        allocated_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+        is_sellable:
+          type: boolean
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - allocated_kg
+      - batch
+      - batch_code
+      - form
+      - id
+      - is_sellable
+      - pack_size_grams
+      - product_name
+      - quantity
+      - sku
+      - updated_at
+      - variant
+      - variant_label
+    StaffLabReport:
+      type: object
+      description: Optional lab evidence; clearance does not control commerce sellability.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        batch:
+          type: integer
+        batch_code:
+          type: string
+          readOnly: true
+        lab_name:
+          type: string
+          maxLength: 120
+        report_date:
+          type: string
+          format: date
+        sulphur_detected:
+          type: boolean
+        sulphur_label:
+          type: string
+          readOnly: true
+        moisture_pct:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,1})?$
+          nullable: true
+        best_before:
+          type: string
+          format: date
+          nullable: true
+        fssai_licence:
+          type: string
+          maxLength: 30
+        is_cleared:
+          type: boolean
+      required:
+      - batch
+      - batch_code
+      - id
+      - lab_name
+      - report_date
+      - sulphur_label
+    StaffLogin:
+      type: object
+      description: Validates the {username, password} a mill operator posts to sign
+        in.
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - password
+      - username
+    StaffLotAllocationRead:
+      type: object
+      properties:
+        sku:
+          type: string
+          nullable: true
+        product_name:
+          type: string
+        form:
+          type: string
+        pack_size_grams:
+          type: integer
+        packs:
+          type: integer
+        allocated_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        is_sellable:
+          type: boolean
+      required:
+      - allocated_kg
+      - form
+      - is_sellable
+      - pack_size_grams
+      - packs
+      - product_name
+      - sku
+    StaffLotOrigin:
+      type: object
+      description: Provenance facts printed on the Certificate of Origin.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        batch:
+          type: integer
+        mill:
+          type: string
+          maxLength: 160
+        farms:
+          type: string
+          maxLength: 255
+      required:
+      - batch
+      - id
+      - mill
+    StaffLotRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        status:
+          type: string
+        pressed_on:
+          type: string
+          format: date
+        best_before:
+          type: string
+          format: date
+        pressed_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        remaining_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        percent_left:
+          type: number
+          format: double
+        purity_note:
+          type: string
+        lab:
+          allOf:
+          - $ref: '#/components/schemas/StaffLabReport'
+          nullable: true
+        origin:
+          allOf:
+          - $ref: '#/components/schemas/StaffLotOrigin'
+          nullable: true
+        production_log:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffProductionStep'
+        allocations:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffLotAllocationRead'
+      required:
+      - allocations
+      - best_before
+      - code
+      - id
+      - lab
+      - origin
+      - percent_left
+      - pressed_kg
+      - pressed_on
+      - production_log
+      - purity_note
+      - remaining_kg
+      - status
+    StaffOrderStatus:
+      type: object
+      description: |-
+        Validates a status change. Only the `status` field may be set from the queue.
+
+        `ChoiceField` rejects any value that is not one of the model's defined states, so a
+        typo like 'TELEPORTED' is a clean 400 before any transition logic runs.
+      properties:
+        status:
+          $ref: '#/components/schemas/Status74dEnum'
+      required:
+      - status
+    StaffProductCreate:
+      type: object
+      description: Create a draft product and its required initial variants as one
+        payload.
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        jaggery_type:
+          $ref: '#/components/schemas/JaggeryTypeEnum'
+        subtitle:
+          type: string
+          maxLength: 180
+        description:
+          type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffProductVariantCreate'
+          description: Between 1 and 100 initial purchasable variants.
+      required:
+      - jaggery_type
+      - name
+      - variants
+    StaffProductCreateError:
+      type: object
+      description: Document product fields plus the ordered nested variant-error list.
+      properties:
+        name:
+          type: array
+          items:
+            type: string
+        jaggery_type:
+          type: array
+          items:
+            type: string
+        subtitle:
+          type: array
+          items:
+            type: string
+        description:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffProductVariantCreateError'
+          description: Errors use the same zero-based order as submitted variants.
+        non_field_errors:
+          type: array
+          items:
+            type: string
+    StaffProductVariantCreate:
+      type: object
+      description: Validate one initial purchasable pack inside a new product.
+      properties:
+        sku:
+          type: string
+          nullable: true
+          description: Optional unique code; whitespace-only values are stored as
+            null.
+          maxLength: 30
+        form:
+          $ref: '#/components/schemas/FormEnum'
+        pack_size_grams:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          description: Whole grams from 1 to the database integer limit.
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          description: Positive selling price with at most two decimal places.
+        mrp:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          description: Positive MRP with at most two decimals; must be at least price.
+        is_sample:
+          type: boolean
+      required:
+      - form
+      - mrp
+      - pack_size_grams
+      - price
+    StaffProductVariantCreateError:
+      type: object
+      description: Document the indexed DRF errors returned for one submitted variant.
+      properties:
+        sku:
+          type: array
+          items:
+            type: string
+        form:
+          type: array
+          items:
+            type: string
+        pack_size_grams:
+          type: array
+          items:
+            type: string
+        price:
+          type: array
+          items:
+            type: string
+        mrp:
+          type: array
+          items:
+            type: string
+        is_sample:
+          type: array
+          items:
+            type: string
+        non_field_errors:
+          type: array
+          items:
+            type: string
+    StaffProductionStep:
+      type: object
+      description: One stop in the lot's making (the cane -> block log).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        batch:
+          type: integer
+        label:
+          type: string
+          maxLength: 120
+        detail:
+          type: string
+          maxLength: 200
+        happened_on:
+          type: string
+          format: date
+      required:
+      - batch
+      - happened_on
+      - id
+      - label
+    StaffSignup:
+      type: object
+      description: Validate and safely create the first mill-operator account.
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        username:
+          type: string
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 128
+        password_confirm:
+          type: string
+          writeOnly: true
+          maxLength: 128
+      required:
+      - email
+      - first_name
+      - password
+      - password_confirm
+      - username
+    StaffSignupError:
+      type: object
+      description: Documented DRF field-error shape for invalid signup input.
+      properties:
+        first_name:
+          type: array
+          items:
+            type: string
+        email:
+          type: array
+          items:
+            type: string
+        username:
+          type: array
+          items:
+            type: string
+        password:
+          type: array
+          items:
+            type: string
+        password_confirm:
+          type: array
+          items:
+            type: string
+        non_field_errors:
+          type: array
+          items:
+            type: string
+        detail:
+          type: string
+    StaffUser:
+      type: object
+      description: The shape of a staff user we return to the admin app (never the
+        password).
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+        is_staff:
+          type: boolean
+      required:
+      - email
+      - first_name
+      - id
+      - is_staff
+      - username
+    StaffWholesaleQuote:
+      type: object
+      description: Staff may update commercial fields that public enquiry creation
+        leaves blank.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        business_name:
+          type: string
+          maxLength: 160
+        contact_name:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 20
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        quantity_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        product_form:
+          $ref: '#/components/schemas/ProductFormEnum'
+        status:
+          $ref: '#/components/schemas/Status572Enum'
+        status_display:
+          type: string
+          readOnly: true
+        quote_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+        expires_on:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - business_name
+      - contact_name
+      - created_at
+      - id
+      - phone
+      - product_form
+      - quantity_kg
+      - status_display
+    Status572Enum:
+      enum:
+      - NEW
+      - QUOTED
+      - WON
+      - CLOSED
+      type: string
+      description: |-
+        * `NEW` - New
+        * `QUOTED` - Quoted
+        * `WON` - Won
+        * `CLOSED` - Closed
+    Status74dEnum:
+      enum:
+      - PENDING
+      - PACKED
+      - SHIPPED
+      - DELIVERED
+      - CANCELLED
+      type: string
+      description: |-
+        * `PENDING` - To pack
+        * `PACKED` - Packed
+        * `SHIPPED` - Shipped
+        * `DELIVERED` - Delivered
+        * `CANCELLED` - Cancelled
+    WholesaleQuote:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        business_name:
+          type: string
+          maxLength: 160
+        contact_name:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 20
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        quantity_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,2})?$
+        product_form:
+          $ref: '#/components/schemas/ProductFormEnum'
+        status:
+          $ref: '#/components/schemas/Status572Enum'
+        status_display:
+          type: string
+          readOnly: true
+        quote_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+        expires_on:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - business_name
+      - contact_name
+      - created_at
+      - id
+      - phone
+      - product_form
+      - quantity_kg
+      - status_display
+  securitySchemes:
+    StaffTokenAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: 'Staff token auth. Send header:  Authorization: Token <key>'
+    TokenAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: 'Token auth. Send header:  Authorization: Token <key>'
+    basicAuth:
+      type: http
+      scheme: basic
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid

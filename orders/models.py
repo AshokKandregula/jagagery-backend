@@ -1,0 +1,161 @@
+"""Checkout backbone: saved addresses, coupons, orders and their line items.
+
+Design bag/checkout screens (3b, 1c, 3c): line items tied to a lot, a coupon
+(HARVEST10), free shipping over a threshold, and an order code like VAJ-24119.
+
+Money rule: the server ALWAYS recomputes prices and totals from the database. We never
+trust amounts sent by the client — a browser could lie about the price.
+"""
+
+from decimal import Decimal
+
+from django.db import models
+
+from accounts.models import Customer
+from catalog.models import Batch, ProductVariant
+
+# Business constants (design announcement bar: "FREE SHIPPING OVER ₹799").
+FREE_SHIP_THRESHOLD = Decimal('799')
+SHIPPING_FLAT = Decimal('49')
+
+
+class Address(models.Model):
+    """A saved delivery address belonging to a customer (design 1c 'Where should it go?')."""
+
+    customer = models.ForeignKey(
+        Customer, on_delete=models.CASCADE, related_name='addresses',
+    )
+    name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=20)
+    line = models.CharField(max_length=255)
+    city = models.CharField(max_length=80)
+    pincode = models.CharField(max_length=10)
+    state = models.CharField(max_length=80)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.name}, {self.city} {self.pincode}'
+
+
+class Coupon(models.Model):
+    """A discount code. Either a percentage OR a flat amount off (design: HARVEST10)."""
+
+    code = models.CharField(max_length=30, unique=True)
+    percent_off = models.PositiveIntegerField(null=True, blank=True)   # e.g. 10 => 10%
+    amount_off = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    min_subtotal = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0'))
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.code
+
+    def discount_for(self, subtotal):
+        """How many rupees this coupon takes off the given subtotal (0 if it doesn't apply)."""
+        if not self.is_active or subtotal < self.min_subtotal:
+            return Decimal('0.00')
+        if self.percent_off:
+            discount = (subtotal * Decimal(self.percent_off) / Decimal('100'))
+        elif self.amount_off:
+            discount = self.amount_off
+        else:
+            return Decimal('0.00')
+        # Never discount more than the subtotal; round to paise.
+        return min(discount, subtotal).quantize(Decimal('0.01'))
+
+
+class Order(models.Model):
+    """A placed order: a snapshot of what was bought, for how much, and where it ships."""
+
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'To pack'      # design state "TO PACK"
+        PACKED = 'PACKED', 'Packed'
+        SHIPPED = 'SHIPPED', 'Shipped'
+        DELIVERED = 'DELIVERED', 'Delivered'
+        CANCELLED = 'CANCELLED', 'Cancelled'
+
+    class PaymentMethod(models.TextChoices):
+        UPI = 'UPI', 'UPI'
+        CARD = 'CARD', 'Card'
+        NETBANKING = 'NETBANKING', 'Net banking'
+        COD = 'COD', 'Cash on delivery'
+
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='orders')
+    code = models.CharField(max_length=20, unique=True, blank=True)   # VAJ-24119, set on save
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    payment_method = models.CharField(
+        max_length=20, choices=PaymentMethod.choices, default=PaymentMethod.UPI,
+    )
+
+    # Delivery address snapshot (copied at checkout so later edits don't rewrite history).
+    ship_name = models.CharField(max_length=120)
+    ship_phone = models.CharField(max_length=20)
+    ship_line = models.CharField(max_length=255)
+    ship_city = models.CharField(max_length=80)
+    ship_pincode = models.CharField(max_length=10)
+    ship_state = models.CharField(max_length=80)
+
+    # Money — all recomputed server-side and frozen here.
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    shipping = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    total = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    coupon_code = models.CharField(max_length=30, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.code or f'Order #{self.pk}'
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)                 # save first so we have a primary key
+        if not self.code:                             # then derive a human code from it
+            self.code = f'VAJ-{24118 + self.pk}'      # confirmed brand, not mock prefix
+            super().save(update_fields=['code'])
+
+
+class OrderItem(models.Model):
+    """One line on an order. Price is snapshotted so it never changes after purchase."""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
+    variant = models.ForeignKey(ProductVariant, on_delete=models.PROTECT)
+    batch = models.ForeignKey(
+        Batch, on_delete=models.PROTECT, null=True, blank=True,
+        help_text='Lot reserved for this line at checkout.',
+    )
+    quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=8, decimal_places=2)   # price at time of order
+    line_total = models.DecimalField(max_digits=10, decimal_places=2)
+
+    def __str__(self):
+        return f'{self.quantity} × {self.variant} on {self.order}'
+
+
+class WholesaleQuote(models.Model):
+    """A wholesale enquiry and the mill team's quote lifecycle."""
+
+    class Status(models.TextChoices):
+        NEW = 'NEW', 'New'
+        QUOTED = 'QUOTED', 'Quoted'
+        WON = 'WON', 'Won'
+        CLOSED = 'CLOSED', 'Closed'
+
+    business_name = models.CharField(max_length=160)
+    contact_name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=20)
+    email = models.EmailField(blank=True)
+    quantity_kg = models.DecimalField(max_digits=9, decimal_places=2)
+    product_form = models.CharField(max_length=20, choices=ProductVariant.Form.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
+    quote_value = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    expires_on = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.business_name} · {self.quantity_kg} kg'

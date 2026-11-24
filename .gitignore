@@ -1,0 +1,22 @@
+# Secrets / environment
+.env
+
+# Virtual environment (rebuild from requirements.txt instead)
+.venv/
+.jaggery/
+venv/
+env/
+
+# Python cache & compiled files
+__pycache__/
+*.py[cod]
+*.pyc
+
+# Django
+db.sqlite3
+*.log
+
+# OS / editor cruft
+.DS_Store
+.idea/
+.vscode/

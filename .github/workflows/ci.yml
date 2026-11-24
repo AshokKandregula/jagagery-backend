@@ -1,0 +1,24 @@
+name: CI
+
+# Runs on every PR and on pushes to main. Branch protection should require
+# this check to pass before a PR can merge (see jagagery/docs/CLASS2-SETUP.md).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # Tests run against in-memory SQLite (settings.py overrides when 'test' is
+      # in argv), so no Postgres is needed. SECRET_KEY must be set for Django to boot.
+      SECRET_KEY: ci-dummy-key-not-a-secret
+      DEBUG: 'False'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python manage.py test

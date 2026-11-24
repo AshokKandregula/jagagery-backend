@@ -1,0 +1,638 @@
+"""Staff API: sign in, read 'me', and run the orders queue.
+
+Flow:
+  1. POST /api/staff/auth/login/  {username, password}  -> {token, user}
+  2. GET  /api/staff/auth/me/     (Authorization: Token <key>)  -> the staff user
+  3. GET  /api/staff/orders/      -> EVERY customer's orders (the mill queue)
+  4. PATCH /api/staff/orders/<id>/ {status}  -> advance an order's state
+"""
+
+import secrets
+from datetime import timedelta
+
+from django.contrib.auth import authenticate, get_user_model
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import Prefetch
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.authentication import CustomerTokenAuthentication
+from catalog.models import Batch, InventoryItem, Product, ProductVariant
+from catalog.serializers import ProductSerializer
+from compliance.models import LabReport, LotOrigin, ProductionStep
+from orders.models import Coupon, Order, WholesaleQuote
+from orders.serializers import OrderReadSerializer
+
+from .authentication import StaffTokenAuthentication
+from .models import StaffSignupGate, StaffToken
+from .permissions import IsStaff
+from .serializers import (
+    StaffAuthResponseSerializer,
+    StaffBatchSerializer,
+    StaffCouponSerializer,
+    StaffDetailSerializer,
+    StaffDashboardSerializer,
+    StaffInventorySerializer,
+    StaffLabReportSerializer,
+    StaffLotOriginSerializer,
+    StaffLoginSerializer,
+    StaffLotRecordSerializer,
+    StaffOrderStatusSerializer,
+    StaffProductionStepSerializer,
+    StaffProductCreateErrorSerializer,
+    StaffProductCreateSerializer,
+    StaffSignupErrorSerializer,
+    StaffSignupSerializer,
+    StaffUserSerializer,
+    StaffWholesaleQuoteSerializer,
+)
+
+
+User = get_user_model()
+
+
+class StaffAuthMixin:
+    """Shared auth/permission config for staff CRUD viewsets.
+
+    Accepting BOTH token schemes lets a signed-in customer get a clean 403 (not 401) —
+    the same 401-vs-403 behaviour used by the orders queue.
+    """
+
+    authentication_classes = [StaffTokenAuthentication, CustomerTokenAuthentication]
+    permission_classes = [IsStaff]
+
+
+class StaffSignupView(APIView):
+    """Claim the durable bootstrap and create exactly the first staff account."""
+
+    permission_classes = [AllowAny]
+
+    @staticmethod
+    def registration_closed():
+        return Response(
+            {'detail': 'Staff registration is closed.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    @extend_schema(
+        request=StaffSignupSerializer,
+        responses={
+            201: StaffAuthResponseSerializer,
+            400: StaffSignupErrorSerializer,
+            403: StaffDetailSerializer,
+        },
+    )
+    def post(self, request):
+        serializer = StaffSignupSerializer(data=request.data)
+
+        try:
+            with transaction.atomic():
+                # A consumed gate is permanent, even if its original user was deleted.
+                if StaffSignupGate.objects.filter(
+                    pk=1, claimed_at__isnull=False,
+                ).exists():
+                    return self.registration_closed()
+
+                # Upgrade/install safety: a staff user created outside this endpoint also
+                # consumes the bootstrap before this request can create another one.
+                if User.objects.filter(is_staff=True).exists():
+                    StaffSignupGate.claim_once()
+                    return self.registration_closed()
+
+                serializer.is_valid(raise_exception=True)
+
+                # One conditional UPDATE is the concurrency boundary. Exactly one request
+                # changes NULL -> timestamp; all contenders receiving 0 rows return 403.
+                if not StaffSignupGate.claim_once():
+                    return self.registration_closed()
+
+                # Close a narrow race with staff creation outside this endpoint.
+                if User.objects.filter(is_staff=True).exists():
+                    return self.registration_closed()
+
+                user = serializer.save()
+                token = StaffToken.objects.create(key=secrets.token_hex(20), user=user)
+        except IntegrityError:
+            # The transaction (including the gate claim) has rolled back at this point.
+            username = request.data.get('username', '')
+            if username and User.objects.filter(username=username).exists():
+                return Response(
+                    {'username': ['A user with that username already exists.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            raise
+
+        return Response(
+            {'token': token.key, 'user': StaffUserSerializer(user).data},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class StaffLoginView(APIView):
+    """Exchange a username + password for a staff token.
+
+    Only users with `is_staff=True` are allowed a token. A wrong password (or unknown
+    user) is a 400; a correct password on a non-staff account is a 403 — different
+    failures, different codes, so the admin app can message them appropriately.
+    """
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=StaffLoginSerializer,
+        responses={
+            200: StaffAuthResponseSerializer,
+            400: StaffDetailSerializer,
+            403: StaffDetailSerializer,
+        },
+    )
+    def post(self, request):
+        serializer = StaffLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)   # 400 if a field is missing
+        data = serializer.validated_data
+
+        # authenticate() returns None for a bad password, unknown user, or inactive user.
+        user = authenticate(
+            request, username=data['username'], password=data['password'],
+        )
+        if user is None:
+            return Response(
+                {'detail': 'Invalid username or password.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not user.is_staff:
+            return Response(
+                {'detail': 'This account is not a staff account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        token = StaffToken.objects.create(key=secrets.token_hex(20), user=user)
+        return Response(
+            {'token': token.key, 'user': StaffUserSerializer(user).data},
+            status=status.HTTP_200_OK,
+        )
+
+
+class StaffMeView(APIView):
+    """Return the currently-authenticated staff user (proves the token works)."""
+
+    authentication_classes = [StaffTokenAuthentication]
+    permission_classes = [IsStaff]
+
+    @extend_schema(responses={200: StaffUserSerializer})
+    def get(self, request):
+        return Response(StaffUserSerializer(request.user).data)
+
+
+class StaffOrderViewSet(mixins.ListModelMixin,
+                        mixins.RetrieveModelMixin,
+                        mixins.UpdateModelMixin,
+                        viewsets.GenericViewSet):
+    """The mill's order queue: list/retrieve EVERY order and advance its status.
+
+    Unlike the customer `OrderViewSet` (scoped to `request.user`), this queryset is
+    deliberately unscoped — a staff member sees all customers' orders.
+
+    We accept BOTH staff and customer tokens on this view *on purpose*: a customer token
+    authenticates successfully but fails the IsStaff permission, yielding a 403 (not a
+    401). That lets the admin app distinguish "you're signed out" from "you're not staff".
+    """
+
+    authentication_classes = [StaffTokenAuthentication, CustomerTokenAuthentication]
+    permission_classes = [IsStaff]
+    serializer_class = OrderReadSerializer
+    queryset = (
+        Order.objects.all().prefetch_related('items__variant__product')
+    )
+
+    # Which status a given status may move TO. Forward-only; terminal states go nowhere.
+    ALLOWED_TRANSITIONS = {
+        Order.Status.PENDING: {Order.Status.PACKED, Order.Status.CANCELLED},
+        Order.Status.PACKED: {Order.Status.SHIPPED, Order.Status.CANCELLED},
+        Order.Status.SHIPPED: {Order.Status.DELIVERED},
+        Order.Status.DELIVERED: set(),
+        Order.Status.CANCELLED: set(),
+    }
+
+    @extend_schema(request=StaffOrderStatusSerializer, responses={200: OrderReadSerializer})
+    def update(self, request, *args, **kwargs):
+        """Handle PATCH/PUT: validate + apply a single status transition."""
+        order = self.get_object()
+
+        serializer = StaffOrderStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)   # 400 for an unknown status value
+        new_status = serializer.validated_data['status']
+
+        if new_status != order.status and new_status not in self.ALLOWED_TRANSITIONS[order.status]:
+            return Response(
+                {'detail': f'Cannot move an order from {order.status} to {new_status}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        order.status = new_status
+        order.save(update_fields=['status'])
+        return Response(OrderReadSerializer(order).data)
+
+
+class StaffProductViewSet(mixins.ListModelMixin,
+                          mixins.CreateModelMixin,
+                          mixins.RetrieveModelMixin,
+                          viewsets.GenericViewSet):
+    """Catalog management for staff: see EVERY product (drafts included) and toggle live.
+
+    The public catalog (`catalog.ProductViewSet`) shows only `is_published=True`. Staff
+    need the opposite — the drafts too — so they can prepare and then publish them.
+
+    Publishing goes through explicit actions so catalog validation is consistent while
+    stock arrival and lot compliance remain independent concerns.
+    """
+
+    authentication_classes = [StaffTokenAuthentication, CustomerTokenAuthentication]
+    permission_classes = [IsStaff]
+    serializer_class = ProductSerializer
+    queryset = Product.objects.all().prefetch_related(
+        'variants',
+        Prefetch(
+            'variants__inventory_items',
+            queryset=(
+                InventoryItem.objects.sellable()
+                .select_related('batch__lab_report', 'batch__origin')
+                .order_by('-batch__manufactured_on', '-batch_id')
+            ),
+            to_attr='sellable_allocations',
+        ),
+    ).order_by('name')
+
+    @extend_schema(
+        request=StaffProductCreateSerializer,
+        responses={
+            201: ProductSerializer,
+            400: StaffProductCreateErrorSerializer,
+            401: StaffDetailSerializer,
+            403: StaffDetailSerializer,
+        },
+    )
+    def create(self, request, *args, **kwargs):
+        """Atomically create one forced-draft product and all requested variants."""
+        serializer = StaffProductCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            with transaction.atomic():
+                product = serializer.save()
+        except IntegrityError:
+            # Unique validation can race another request. Convert only a confirmed SKU
+            # conflict to a useful 400; unknown database faults must remain visible.
+            requested = [
+                value.get('sku')
+                for value in serializer.validated_data['variants']
+                if value.get('sku') is not None
+            ]
+            conflicts = set(
+                ProductVariant.objects.filter(sku__in=requested)
+                .values_list('sku', flat=True)
+            )
+            if conflicts:
+                errors = [
+                    {'sku': ['This SKU is already used.']} if row.get('sku') in conflicts else {}
+                    for row in serializer.validated_data['variants']
+                ]
+                return Response(
+                    {'variants': errors}, status=status.HTTP_400_BAD_REQUEST,
+                )
+            raise
+
+        return Response(
+            ProductSerializer(product).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=['post'])
+    def publish(self, request, pk=None):
+        """Take a catalog-valid product live independently of operational stock."""
+        product = self.get_object()
+        product.is_published = True
+        try:
+            product.clean()
+        except ValidationError as exc:
+            return Response(
+                {'detail': exc.messages[0]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        product.save(update_fields=['is_published'])
+        refreshed = self.get_queryset().get(pk=product.pk)
+        return Response(ProductSerializer(refreshed).data)
+
+    @action(detail=True, methods=['post'])
+    def unpublish(self, request, pk=None):
+        """Take a product offline. Always allowed (no gate on hiding something)."""
+        product = self.get_object()
+        product.is_published = False
+        product.save(update_fields=['is_published'])
+        refreshed = self.get_queryset().get(pk=product.pk)
+        return Response(ProductSerializer(refreshed).data)
+
+
+class StaffBatchViewSet(StaffAuthMixin,
+                        mixins.ListModelMixin,
+                        mixins.CreateModelMixin,
+                        mixins.RetrieveModelMixin,
+                        viewsets.GenericViewSet):
+    """List and record produced lots (batches). Newest first (model Meta ordering)."""
+
+    serializer_class = StaffBatchSerializer
+    queryset = Batch.objects.all()
+
+    @extend_schema(responses={200: StaffLotRecordSerializer})
+    @action(detail=True, methods=['get'], url_path='lot-record')
+    def lot_record(self, request, pk=None):
+        batch = self.get_object()
+        report = getattr(batch, 'lab_report', None)
+        origin = getattr(batch, 'origin', None)
+        allocations = [
+            {
+                'sku': row.variant.sku,
+                'product_name': row.variant.product.name,
+                'form': row.variant.form,
+                'pack_size_grams': row.variant.pack_size_grams,
+                'packs': row.quantity,
+                'allocated_kg': str(row.allocated_kg),
+                'is_sellable': row.is_sellable,
+            }
+            for row in batch.inventory_items.select_related('variant__product').all()
+        ]
+        return Response({
+            'id': batch.id,
+            'code': batch.batch_code,
+            'status': batch.status,
+            'pressed_on': batch.manufactured_on,
+            'best_before': batch.expires_on,
+            'pressed_kg': batch.pressed_kg,
+            'remaining_kg': batch.remaining_kg,
+            'percent_left': round(
+                float(batch.remaining_kg / batch.pressed_kg * 100), 1
+            ) if batch.pressed_kg else 0,
+            'purity_note': batch.purity_note,
+            'lab': StaffLabReportSerializer(report).data if report else None,
+            'origin': StaffLotOriginSerializer(origin).data if origin else None,
+            'production_log': StaffProductionStepSerializer(
+                batch.production_steps.all(), many=True,
+            ).data,
+            'allocations': allocations,
+        })
+
+    @action(detail=True, methods=['post'])
+    def close(self, request, pk=None):
+        initial = self.get_object()
+        with transaction.atomic():
+            batch = Batch.objects.select_for_update().get(pk=initial.pk)
+            batch.status = Batch.Status.CLOSED
+            batch.save(update_fields=['status'])
+        return Response(self.get_serializer(batch).data)
+
+
+class StaffInventoryViewSet(StaffAuthMixin,
+                            mixins.ListModelMixin,
+                            mixins.CreateModelMixin,
+                            mixins.RetrieveModelMixin,
+                            mixins.UpdateModelMixin,
+                            viewsets.GenericViewSet):
+    """List stock rows and adjust their quantity (PATCH {quantity})."""
+
+    serializer_class = StaffInventorySerializer
+    queryset = InventoryItem.objects.select_related(
+        'variant__product', 'batch__lab_report',
+    ).all()
+
+    def create(self, request, *args, **kwargs):
+        """Serialize capacity checks per lot and translate uniqueness races."""
+        serializer = self.get_serializer(data=request.data)
+        try:
+            with transaction.atomic():
+                batch_id = request.data.get('batch')
+                if batch_id is not None:
+                    list(
+                        Batch.objects.select_for_update()
+                        .filter(pk=batch_id)
+                        .values_list('pk', flat=True)
+                    )
+                serializer.is_valid(raise_exception=True)
+                self.perform_create(serializer)
+        except IntegrityError:
+            return Response(
+                {'non_field_errors': [
+                    'This allocation already exists; adjust the existing allocation.',
+                ]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        """Lock affected lots before recalculating their allocated mass."""
+        partial = kwargs.pop('partial', False)
+        initial = self.get_object()
+        requested_batch_id = request.data.get('batch', initial.batch_id)
+        try:
+            batch_ids = sorted({initial.batch_id, int(requested_batch_id)})
+            with transaction.atomic():
+                list(
+                    Batch.objects.select_for_update()
+                    .filter(pk__in=batch_ids)
+                    .order_by('pk')
+                    .values_list('pk', flat=True)
+                )
+                instance = (
+                    InventoryItem.objects.select_for_update()
+                    .select_related('variant__product', 'batch__lab_report')
+                    .get(pk=initial.pk)
+                )
+                serializer = self.get_serializer(
+                    instance, data=request.data, partial=partial,
+                )
+                serializer.is_valid(raise_exception=True)
+                self.perform_update(serializer)
+        except (TypeError, ValueError):
+            return Response(
+                {'batch': ['Select a valid lot.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except IntegrityError:
+            return Response(
+                {'non_field_errors': [
+                    'This allocation already exists; adjust the existing allocation.',
+                ]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(serializer.data)
+
+
+class StaffLabReportViewSet(StaffAuthMixin,
+                            mixins.ListModelMixin,
+                            mixins.CreateModelMixin,
+                            mixins.RetrieveModelMixin,
+                            mixins.UpdateModelMixin,
+                            viewsets.GenericViewSet):
+    """Optional lab evidence; clearance controls certificate publication, not sales."""
+
+    serializer_class = StaffLabReportSerializer
+    queryset = LabReport.objects.select_related('batch').all()
+
+
+class StaffLotOriginViewSet(StaffAuthMixin,
+                            mixins.ListModelMixin,
+                            mixins.CreateModelMixin,
+                            mixins.RetrieveModelMixin,
+                            mixins.UpdateModelMixin,
+                            viewsets.GenericViewSet):
+    """Provenance (mill + farms) printed on the Certificate of Origin."""
+
+    serializer_class = StaffLotOriginSerializer
+    queryset = LotOrigin.objects.select_related('batch').all()
+
+
+class StaffProductionStepViewSet(StaffAuthMixin,
+                                 mixins.ListModelMixin,
+                                 mixins.CreateModelMixin,
+                                 mixins.RetrieveModelMixin,
+                                 mixins.UpdateModelMixin,
+                                 mixins.DestroyModelMixin,
+                                 viewsets.GenericViewSet):
+    """The cane -> block production log for a lot."""
+
+    serializer_class = StaffProductionStepSerializer
+    queryset = ProductionStep.objects.select_related('batch').all()
+
+
+class StaffCouponViewSet(StaffAuthMixin, viewsets.ModelViewSet):
+    """Full CRUD for discount codes (design: HARVEST10)."""
+
+    serializer_class = StaffCouponSerializer
+    queryset = Coupon.objects.all().order_by('code')
+
+
+class StaffWholesaleQuoteViewSet(StaffAuthMixin, viewsets.ModelViewSet):
+    serializer_class = StaffWholesaleQuoteSerializer
+    queryset = WholesaleQuote.objects.all()
+
+
+class StaffDashboardView(StaffAuthMixin, APIView):
+    """One query surface for the task-first mill overview."""
+
+    @extend_schema(responses={200: StaffDashboardSerializer})
+    def get(self, request):
+        today = timezone.localdate()
+        todays_orders = list(
+            Order.objects.filter(created_at__date=today)
+            .select_related('customer')
+            .prefetch_related('items__variant__product', 'payment')
+        )
+        revenue = sum(
+            (order.payment.amount for order in todays_orders
+             if hasattr(order, 'payment') and order.payment.status == 'PAID'),
+            start=0,
+        )
+        queue_orders = (
+            Order.objects.exclude(status__in=[Order.Status.DELIVERED, Order.Status.CANCELLED])
+            .select_related('customer')
+            .prefetch_related('items__variant__product')[:10]
+        )
+        queue = [{
+            'id': order.id,
+            'code': order.code,
+            'customer_name': order.customer.name or order.customer.phone,
+            'items': sum(item.quantity for item in order.items.all()),
+            'items_summary': ', '.join(
+                f'{item.quantity}× {item.variant.product.name}' for item in order.items.all()
+            ),
+            'value': str(order.total),
+            'status': order.status,
+            'status_display': order.get_status_display(),
+        } for order in queue_orders]
+        open_batch = (
+            Batch.objects.filter(
+                status=Batch.Status.OPEN,
+                manufactured_on__lte=today,
+                expires_on__gte=today,
+            )
+            .prefetch_related('inventory_items__variant__product')
+            .order_by('-manufactured_on')
+            .first()
+        )
+        low_stock = list(
+            InventoryItem.objects.filter(quantity__lt=20)
+            .select_related('variant__product', 'batch')
+        )
+        pending_labs = LabReport.objects.filter(is_cleared=False).count()
+        near_expiry = Batch.objects.filter(
+            status=Batch.Status.OPEN,
+            expires_on__gte=today,
+            expires_on__lte=today + timedelta(days=30),
+        )
+        unallocated = Batch.objects.filter(inventory_items__isnull=True)
+        alerts = [
+            {
+                'kind': 'LOW_STOCK',
+                'message': f'{row.variant.sku or row.variant} has {row.quantity} packs left',
+                'resource_id': row.id,
+            }
+            for row in low_stock[:5]
+        ]
+        if pending_labs:
+            alerts.append({
+                'kind': 'LAB_PENDING',
+                'message': f'{pending_labs} lot report(s) need clearance',
+            })
+        for batch in near_expiry[:5]:
+            alerts.append({
+                'kind': 'NEAR_EXPIRY',
+                'message': f'Lot {batch.batch_code} expires on {batch.expires_on}',
+                'resource_id': batch.id,
+            })
+        for batch in unallocated[:5]:
+            alerts.append({
+                'kind': 'UNALLOCATED_LOT',
+                'message': f'Lot {batch.batch_code} has no SKU allocation',
+                'resource_id': batch.id,
+            })
+        open_lot = None
+        if open_batch:
+            product_names = sorted({
+                row.variant.product.name
+                for row in open_batch.inventory_items.all()
+            })
+            open_lot = {
+                'id': open_batch.id,
+                'code': open_batch.batch_code,
+                'product_names': product_names,
+                'pressed_kg': str(open_batch.pressed_kg),
+                'remaining_kg': str(open_batch.remaining_kg),
+                'percent_left': round(
+                    float(open_batch.remaining_kg / open_batch.pressed_kg * 100), 1
+                ) if open_batch.pressed_kg else 0,
+            }
+        return Response({
+            'orders_today': {
+                'total': len(todays_orders),
+                'paid': sum(
+                    1 for order in todays_orders
+                    if hasattr(order, 'payment') and order.payment.status == 'PAID'
+                ),
+                'cod': sum(
+                    1 for order in todays_orders if order.payment_method == Order.PaymentMethod.COD
+                ),
+            },
+            'revenue_today': f'{revenue:.2f}',
+            'open_lot': open_lot,
+            'low_stock_skus': len(low_stock),
+            'near_expiry_lots': near_expiry.count(),
+            'unallocated_lots': unallocated.count(),
+            'queue': queue,
+            'alerts': alerts,
+        })
