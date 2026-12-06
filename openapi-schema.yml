@@ -242,6 +242,26 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/health/:
+    get:
+      operationId: api_health_retrieve
+      description: |-
+        Liveness probe: answers 200 while the API process is up.
+
+        It deliberately does not touch the database, so it stays fast and never
+        fails because of something a restart of this process would not fix.
+      summary: Liveness check
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+          description: ''
   /api/orders/:
     get:
       operationId: api_orders_list
@@ -2028,6 +2048,14 @@ components:
         * `CUBES` - Cubes
         * `BLOCK` - Block
         * `LIQUID` - Liquid
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          description: Always "ok" when the API is up.
+      required:
+      - status
     JaggeryTypeEnum:
       enum:
       - SUGARCANE
