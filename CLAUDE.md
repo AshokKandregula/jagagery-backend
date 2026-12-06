@@ -7,6 +7,20 @@
 > Project-wide rules, the contract copy and the design system live in the **hub**
 > (`../jagagery/CLAUDE.md` → `docs/project-context.md`). Read that first.
 
+## Operating mode: Class 2
+
+You are handed **one independent feature or fix** and work on your own from
+brief to finished pull request. A human does not watch the steps — they review
+the PR. So the PR must stand on its own: tested, green, scoped, and honest about
+what was assumed.
+
+- You **may**: create a branch, edit code and tests, add migrations, regenerate
+  the schema, commit, push the branch, open and update the PR.
+- You **may not**: push to `main`, merge or approve your own PR, enable
+  auto-merge, bypass or change branch protection, edit CI to make a check pass,
+  skip/delete/weaken a failing test, or use `--no-verify` / force-push to `main`.
+- Human review is the gate. A PR needs green CI **and** one approving review.
+
 ## Golden rules
 
 1. **Never touch payment or checkout code** unless the task explicitly says so.
@@ -43,6 +57,38 @@
   ```
 
 - Swagger UI at `/api/docs/`; live schema at `/api/schema/`.
+
+## Workflow for every task
+
+1. **Read first.** Hub context (`../jagagery/docs/project-context.md`), this
+   file, and the code + tests of the app you will change.
+2. **Branch** from up-to-date `main`: `feat/<slug>`, `fix/<slug>` or
+   `chore/<slug>`. One task = one branch = one PR.
+3. **Test first.** Write or extend the failing test in the app's `tests.py` /
+   `tests_<topic>.py`, then implement until it passes (red → green → refactor).
+   Tests must not depend on today's date — build dates from
+   `timezone.localdate()`, never hard-code a future date.
+4. **Thin vertical slice.** model → migration → serializer → view → url → test
+   for one small behaviour. No drive-by refactors or unrelated clean-ups.
+5. **API changed?** Regenerate `openapi-schema.yml` and sync the hub copy in the
+   same PR (see "The API contract").
+6. **Verify locally** — everything in "Definition of done".
+7. **Open the PR** using the template below, then check CI. If a check fails,
+   fix the cause and push again; never leave a red PR as "done".
+
+## Stop and ask (do not guess)
+
+Stop, and put the question in the PR description or ask the human, when:
+
+- the task needs a change in protected code (`payments/`, checkout in `orders/`);
+- it needs a new money field, or converting existing money fields;
+- it needs a breaking change to the API contract (removing/renaming a field or
+  endpoint, changing a type) — additive changes are fine;
+- it needs a new dependency, a new secret/env variable, or a settings/CI change;
+- it needs a destructive or irreversible migration (dropping a column/table,
+  data rewrite) or touching personal data handling (DPDP);
+- the brief is ambiguous enough that two reasonable readings give different code;
+- an existing test fails for a reason unrelated to your change.
 
 ## Layout
 
@@ -87,7 +133,48 @@ python manage.py runserver
 
 1. `ruff check .` passes.
 2. `pytest -q` passes.
-3. `python manage.py test` passes for every app you touched.
-4. Schema regenerated if the API changed; migration included if a model changed.
-5. Work is on a branch and opened as a **pull request with assumptions noted**
-   in the description. Never push to `main`.
+3. `python manage.py test` passes (the whole suite — CI runs all of it).
+4. New behaviour has a test; a bug fix has a test that failed before the fix.
+5. Schema regenerated if the API changed; migration included if a model changed.
+6. No secrets, no debug prints, no commented-out code, no unrelated files.
+7. Work is on a branch and opened as a **pull request with assumptions noted**.
+   Never push to `main`.
+8. Both CI checks are green on the PR.
+
+## Pull request template
+
+```
+## What
+<the behaviour that changed, in 1–3 bullets>
+
+## Why
+<the task / issue this delivers>
+
+## How verified
+- ruff check .            → <result>
+- pytest -q               → <result>
+- python manage.py test   → <result>
+
+## Assumptions
+<every decision you made that the brief did not spell out>
+
+## Contract / schema
+<"no API change" | what changed + schema regenerated and synced to hub>
+<"no model change" | migration file name>
+
+## Not done / follow-ups
+<anything left out, or "none">
+```
+
+## CI and branch protection
+
+`.github/workflows/ci.yml` runs on every PR and on push to `main`:
+
+| Check | What it runs |
+|-------|--------------|
+| `test` | `ruff check .` + `pytest -q` (Postgres 16 service available) |
+| `django-tests` | `python manage.py test` (in-memory SQLite) |
+
+`main` is protected: PR required, both checks required, 1 approving review, no
+bypass. Setup steps and the readiness checklist are in the hub:
+`../jagagery/docs/CLASS2-SETUP.md`.
