@@ -1,7 +1,7 @@
 name: CI
 
 # Runs on every PR and on pushes to main. Branch protection should require
-# this check to pass before a PR can merge (see jagagery/docs/CLASS2-SETUP.md).
+# the "test" check to pass before a PR can merge (see jagagery/docs/CLASS2-SETUP.md).
 on:
   pull_request:
   push:
@@ -10,9 +10,48 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jagagery_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
-      # Tests run against in-memory SQLite (settings.py overrides when 'test' is
-      # in argv), so no Postgres is needed. SECRET_KEY must be set for Django to boot.
+      # Throwaway credentials for the CI-only Postgres service above — not secrets.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/jagagery_ci
+      # config/settings.py reads the DB_* variables (it does not parse DATABASE_URL),
+      # so the same connection is spelled out here too.
+      DB_NAME: jagagery_ci
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      # SECRET_KEY must be set for Django to boot.
+      SECRET_KEY: ci-dummy-key-not-a-secret
+      DEBUG: 'False'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -q
+
+  # The per-app Django suites (<app>/tests.py). Kept as a separate job so its
+  # result is always visible. settings.py switches these to in-memory SQLite,
+  # so no Postgres service is needed here.
+  django-tests:
+    runs-on: ubuntu-latest
+    env:
       SECRET_KEY: ci-dummy-key-not-a-secret
       DEBUG: 'False'
     steps:

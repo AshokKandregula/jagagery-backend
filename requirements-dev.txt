@@ -1,0 +1,5 @@
+# Dev/CI-only tools (not needed to run the app).
+#   pip install -r requirements.txt -r requirements-dev.txt
+# Pinned so local runs and CI agree — ruff's default rules change between releases.
+pytest==9.2.0   # runs tests/ (the CI smoke gate)
+ruff==0.17.6    # linter: `ruff check .`

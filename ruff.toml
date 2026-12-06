@@ -1,0 +1,10 @@
+# Lint baseline for `ruff check .` (part of the definition of done, see CLAUDE.md).
+target-version = "py312"
+
+[lint]
+# Correctness rules only: syntax errors, undefined names, unused imports, bad
+# comparisons. The code base passes these today. Stricter families (import
+# sorting, RUF, FURB, SIM) currently report ~190 findings, many inside
+# payments/, orders/ and migrations, so they are deliberately left off rather
+# than mass-editing protected code. Widen this list in its own PR.
+select = ["E4", "E7", "E9", "F"]

@@ -1,10 +1,11 @@
 """Design-parity contract tests for the shared API and deterministic demo data."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from accounts.models import Customer
@@ -37,7 +38,10 @@ class StaffDesignContractTests(APITestCase):
         )
         self.batch = Batch.objects.create(
             batch_code='AJ-114',
-            manufactured_on=date(2026, 1, 12), expires_on=date(2026, 10, 12),
+            manufactured_on=date(2026, 1, 12),
+            # Relative to today: a fixed expiry date turns this lot unsellable
+            # (and these tests red) once the calendar passes it.
+            expires_on=timezone.localdate() + timedelta(days=270),
             pressed_kg=Decimal('1240'), remaining_kg=Decimal('310'),
         )
         InventoryItem.objects.create(variant=self.variant, batch=self.batch, quantity=620)
