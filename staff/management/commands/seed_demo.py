@@ -86,7 +86,7 @@ class Command(BaseCommand):
             variants.append(variant)
             batches.append(batch)
 
-        Coupon.objects.update_or_create(code='HARVEST10', defaults={'percent_off': 10, 'amount_off': None, 'min_subtotal': 500, 'is_active': True})
+        Coupon.objects.update_or_create(code='HARVEST10', defaults={'percent_off': 10, 'amount_off': None, 'min_subtotal': 500, 'is_active': True, 'is_public': True})
         customer, _ = Customer.objects.update_or_create(phone='+919845022319', defaults={'name': 'Ananya Rao'})
         Address.objects.update_or_create(customer=customer, line='12 Mill Road', pincode='531001', defaults={'name': 'Ananya Rao', 'phone': customer.phone, 'city': 'Anakapalli', 'state': 'Andhra Pradesh'})
         for purpose, granted in [(ConsentRecord.Purpose.FULFILMENT, True), (ConsentRecord.Purpose.MARKETING, False)]:

@@ -45,6 +45,10 @@ class Coupon(models.Model):
     amount_off = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     min_subtotal = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0'))
     is_active = models.BooleanField(default=True)
+    # Advertised on the storefront (GET /api/offers/). Off by default so a private
+    # code (a partner's, a one-off apology) is never shown unless staff opt in.
+    # Display only: it has no effect on whether or how the coupon applies.
+    is_public = models.BooleanField(default=False)
 
     def __str__(self):
         return self.code
