@@ -62,6 +62,15 @@ class StaffGstRateTests(APITestCase):
         )
         self.assertEqual(self.client.patch(self.url, {}, format='json').status_code, 400)
 
+    def test_rate_with_more_than_two_decimals_is_rejected(self):
+        # Added by QA: the admin console sends the rate as typed and relies on this.
+        res = self.client.patch(self.url, {'gst_rate': '5.555'}, format='json')
+
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('gst_rate', res.data)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.gst_rate, Decimal('5.00'))
+
     def test_action_changes_only_the_rate(self):
         res = self.client.patch(
             self.url, {'gst_rate': '12', 'name': 'Hacked', 'is_published': True}, format='json',

@@ -246,3 +246,59 @@ class CatalogGstRateTests(CheckoutTestBase):
             f'/api/products/{self.product.id}/', {'gst_rate': '0'}, format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+
+# =============================================================================
+# 3) Added by QA (Murat) — consequences and edges the story's ACs do not name.
+# =============================================================================
+
+class OrderTaxConsequenceTests(CheckoutTestBase):
+    url = '/api/orders/'
+
+    def test_the_amount_collected_includes_gst(self):
+        # FR-32: what the customer pays by UPI is the order total including GST.
+        order = self.client.post(self.url, self._order_payload(quantity=2), format='json').data
+
+        payment = self.client.post('/api/payments/', {'order': order['id']}, format='json')
+
+        self.assertEqual(payment.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Decimal(payment.data['amount']), Decimal('427.00'))
+
+    def test_cod_collects_gst_plus_the_untaxed_handling_fee(self):
+        order = self.client.post(
+            self.url, self._order_payload(quantity=2, method='COD'), format='json',
+        ).data
+
+        payment = self.client.post('/api/payments/', {'order': order['id']}, format='json')
+
+        # The handling fee is added by payments on top of the order total; it carries
+        # no GST and is not part of order.tax.
+        self.assertEqual(Decimal(order['tax']), Decimal('18.00'))
+        self.assertGreater(Decimal(payment.data['amount']), Decimal(order['total']))
+        self.assertEqual(
+            Decimal(payment.data['amount']) - Decimal(order['total']),
+            Decimal(payment.data['handling_fee']),
+        )
+
+    def test_a_coupon_that_covers_the_whole_subtotal_leaves_nothing_to_tax(self):
+        Coupon.objects.create(code='FREEBIE', percent_off=100)
+
+        response = self.client.post(
+            self.url, self._order_payload(quantity=2, coupon='FREEBIE'), format='json',
+        )
+
+        self.assertEqual(Decimal(response.data['tax']), Decimal('0.00'))
+        self.assertEqual(Decimal(response.data['items'][0]['taxable_value']), Decimal('0.00'))
+        self.assertEqual(Decimal(response.data['total']), Decimal('49.00'))   # shipping only
+
+    def test_free_shipping_is_decided_before_gst(self):
+        # ₹780 of goods + ₹39 GST = ₹819, but the threshold looks at goods only.
+        self.variant.price = Decimal('195.00')
+        self.variant.save(update_fields=['price'])
+
+        response = self.client.post(self.url, self._order_payload(quantity=4), format='json')
+
+        self.assertEqual(Decimal(response.data['subtotal']), Decimal('780.00'))
+        self.assertEqual(Decimal(response.data['shipping']), Decimal('49.00'))
+        self.assertEqual(Decimal(response.data['tax']), Decimal('39.00'))
+        self.assertEqual(Decimal(response.data['total']), Decimal('868.00'))
