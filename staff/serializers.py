@@ -11,7 +11,15 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator, UniqueValidator
 
-from catalog.models import Batch, InventoryItem, Product, ProductVariant
+from catalog.models import (
+    GST_RATE_MAX,
+    GST_RATE_MIN,
+    GST_RATE_RANGE_MESSAGE,
+    Batch,
+    InventoryItem,
+    Product,
+    ProductVariant,
+)
 from compliance.models import LabReport, LotOrigin, ProductionStep
 from orders.models import Coupon, Order, WholesaleQuote
 from orders.serializers import WholesaleQuoteSerializer
@@ -174,10 +182,34 @@ class StaffProductVariantCreateSerializer(serializers.ModelSerializer):
         return attrs
 
 
+def gst_rate_field(**kwargs):
+    """A GST percentage input: 0–28, with one message whichever limit is broken."""
+    return serializers.DecimalField(
+        max_digits=4, decimal_places=2,
+        min_value=GST_RATE_MIN, max_value=GST_RATE_MAX,
+        error_messages={
+            'min_value': GST_RATE_RANGE_MESSAGE,
+            'max_value': GST_RATE_RANGE_MESSAGE,
+            'max_digits': GST_RATE_RANGE_MESSAGE,
+            'max_whole_digits': GST_RATE_RANGE_MESSAGE,
+        },
+        help_text='GST charged on top of the price, as a percentage from 0 to 28.',
+        **kwargs,
+    )
+
+
+class StaffProductGstRateSerializer(serializers.Serializer):
+    """The only thing the gst-rate action accepts: the new rate."""
+
+    gst_rate = gst_rate_field()
+
+
 class StaffProductCreateSerializer(serializers.ModelSerializer):
     """Create a draft product and its required initial variants as one payload."""
 
     jaggery_type = serializers.ChoiceField(choices=Product.JaggeryType.choices)
+    # Optional: a product created without a rate gets the model default (5%).
+    gst_rate = gst_rate_field(required=False)
     variants = StaffProductVariantCreateSerializer(
         many=True,
         allow_empty=False,
@@ -188,7 +220,7 @@ class StaffProductCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ['name', 'jaggery_type', 'subtitle', 'description', 'variants']
+        fields = ['name', 'jaggery_type', 'subtitle', 'description', 'gst_rate', 'variants']
 
     def validate_variants(self, variants):
         """UniqueValidator checks the DB; this also catches repeats in one request."""
@@ -234,6 +266,7 @@ class StaffProductCreateErrorSerializer(serializers.Serializer):
     jaggery_type = serializers.ListField(child=serializers.CharField(), required=False)
     subtitle = serializers.ListField(child=serializers.CharField(), required=False)
     description = serializers.ListField(child=serializers.CharField(), required=False)
+    gst_rate = serializers.ListField(child=serializers.CharField(), required=False)
     variants = StaffProductVariantCreateErrorSerializer(
         many=True,
         required=False,

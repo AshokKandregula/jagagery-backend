@@ -47,6 +47,7 @@ from .serializers import (
     StaffProductionStepSerializer,
     StaffProductCreateErrorSerializer,
     StaffProductCreateSerializer,
+    StaffProductGstRateSerializer,
     StaffSignupErrorSerializer,
     StaffSignupSerializer,
     StaffUserSerializer,
@@ -335,6 +336,26 @@ class StaffProductViewSet(mixins.ListModelMixin,
         product = self.get_object()
         product.is_published = False
         product.save(update_fields=['is_published'])
+        refreshed = self.get_queryset().get(pk=product.pk)
+        return Response(ProductSerializer(refreshed).data)
+
+    @extend_schema(
+        request=StaffProductGstRateSerializer,
+        responses={200: ProductSerializer},
+    )
+    @action(detail=True, methods=['patch'], url_path='gst-rate')
+    def gst_rate(self, request, pk=None):
+        """Set the GST percentage charged on top of this product's price (0–28).
+
+        A dedicated action rather than a general product update: the rate is the only
+        thing it can change. It affects orders placed from now on; existing orders keep
+        the rate that was copied onto their lines.
+        """
+        product = self.get_object()
+        serializer = StaffProductGstRateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        product.gst_rate = serializer.validated_data['gst_rate']
+        product.save(update_fields=['gst_rate', 'updated_at'])
         refreshed = self.get_queryset().get(pk=product.pk)
         return Response(ProductSerializer(refreshed).data)
 

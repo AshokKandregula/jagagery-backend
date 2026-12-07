@@ -1,8 +1,16 @@
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+
+# GST rate limits, shared by the model and the API so both give the same answer.
+GST_RATE_MIN = Decimal('0')
+GST_RATE_MAX = Decimal('28')
+GST_RATE_DEFAULT = Decimal('5.00')
+GST_RATE_RANGE_MESSAGE = 'GST rate must be between 0 and 28.'
 
 
 class Product(models.Model):
@@ -34,6 +42,17 @@ class Product(models.Model):
 
     # Catalog only shows published products (PRD FR-1).
     is_published = models.BooleanField(default=False)
+
+    # GST charged on top of this product's (tax-exclusive) price, as a percentage
+    # (PRD FR-31). 0 means sold without GST. It is copied onto each order line at
+    # checkout, so changing it never rewrites an existing order.
+    gst_rate = models.DecimalField(
+        max_digits=4, decimal_places=2, default=GST_RATE_DEFAULT,
+        validators=[
+            MinValueValidator(GST_RATE_MIN, message=GST_RATE_RANGE_MESSAGE),
+            MaxValueValidator(GST_RATE_MAX, message=GST_RATE_RANGE_MESSAGE),
+        ],
+    )
 
     # Timestamps Django fills in automatically.
     created_at = models.DateTimeField(auto_now_add=True)  # set once, when created

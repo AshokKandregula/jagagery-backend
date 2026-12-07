@@ -102,6 +102,9 @@ class Order(models.Model):
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
     shipping = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    # GST charged on top of the goods (PRD FR-33): the sum of the lines' tax_amount.
+    # Orders placed before GST was introduced keep 0 here.
+    tax = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
     total = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
     coupon_code = models.CharField(max_length=30, blank=True)
 
@@ -132,6 +135,12 @@ class OrderItem(models.Model):
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=8, decimal_places=2)   # price at time of order
     line_total = models.DecimalField(max_digits=10, decimal_places=2)
+    # GST snapshot (PRD FR-33): the product's rate when the order was placed, the
+    # value it was charged on (line total minus this line's share of any coupon
+    # discount) and the resulting tax. Frozen, like the price.
+    tax_rate = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal('0'))
+    taxable_value = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
 
     def __str__(self):
         return f'{self.quantity} × {self.variant} on {self.order}'

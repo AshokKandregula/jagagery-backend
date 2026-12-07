@@ -16,6 +16,7 @@ from .models import (
     OrderItem,
     WholesaleQuote,
 )
+from .tax import allocate_discount, line_tax
 
 
 class AddressSerializer(serializers.ModelSerializer):
@@ -109,21 +110,37 @@ class OrderCreateSerializer(serializers.Serializer):
         # 3) Shipping: free over the threshold, else a flat fee.
         shipping = Decimal('0.00') if subtotal >= FREE_SHIP_THRESHOLD else SHIPPING_FLAT
 
-        total = (subtotal - discount + shipping).quantize(Decimal('0.01'))
+        # 4) GST, added on top of the (tax-exclusive) prices. Each line is taxed at its
+        #    product's rate on what is actually paid for it: its line total minus its
+        #    share of the coupon discount. Shipping is not taxed. The rate is copied
+        #    onto the line so later rate changes never rewrite this order.
+        shares = allocate_discount([lt for (_v, _b, _q, _up, lt) in computed_lines], discount)
+        tax_lines = []
+        for (variant, _b, _q, _up, line_total), share in zip(computed_lines, shares):
+            rate = variant.product.gst_rate
+            taxable_value = line_total - share
+            tax_lines.append((rate, taxable_value, line_tax(taxable_value, rate)))
+        tax = sum((amount for (_r, _t, amount) in tax_lines), Decimal('0.00'))
 
-        # 4) Persist the order + its frozen line items.
+        total = (subtotal - discount + shipping + tax).quantize(Decimal('0.01'))
+
+        # 5) Persist the order + its frozen line items.
         order = Order.objects.create(
             customer=customer,
             payment_method=validated_data['payment_method'],
             ship_name=address['name'], ship_phone=address['phone'],
             ship_line=address['line'], ship_city=address['city'],
             ship_pincode=address['pincode'], ship_state=address['state'],
-            subtotal=subtotal, discount=discount, shipping=shipping, total=total,
+            subtotal=subtotal, discount=discount, shipping=shipping, tax=tax, total=total,
             coupon_code=coupon_code,
         )
         OrderItem.objects.bulk_create([
-            OrderItem(order=order, variant=v, batch=b, quantity=q, unit_price=up, line_total=lt)
-            for (v, b, q, up, lt) in computed_lines
+            OrderItem(
+                order=order, variant=v, batch=b, quantity=q, unit_price=up, line_total=lt,
+                tax_rate=rate, taxable_value=taxable_value, tax_amount=tax_amount,
+            )
+            for (v, b, q, up, lt), (rate, taxable_value, tax_amount)
+            in zip(computed_lines, tax_lines)
         ])
         return order
 
@@ -143,6 +160,7 @@ class OrderItemReadSerializer(serializers.ModelSerializer):
             'id', 'variant', 'variant_sku', 'product_name', 'form',
             'pack_size_grams', 'lot_code',
             'quantity', 'unit_price', 'line_total',
+            'tax_rate', 'taxable_value', 'tax_amount',
         ]
 
 
@@ -160,7 +178,7 @@ class OrderReadSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'code', 'status', 'status_display', 'payment_method',
             'ship_name', 'ship_phone', 'ship_line', 'ship_city', 'ship_pincode',
-            'ship_state', 'subtotal', 'discount', 'shipping', 'total',
+            'ship_state', 'subtotal', 'discount', 'shipping', 'tax', 'total',
             'coupon_code', 'reserved_kg', 'items', 'created_at',
         ]
 

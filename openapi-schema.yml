@@ -1676,6 +1676,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/Product'
           description: ''
+  /api/staff/products/{id}/gst-rate/:
+    patch:
+      operationId: api_staff_products_gst_rate_partial_update
+      description: |-
+        Set the GST percentage charged on top of this product's price (0–28).
+
+        A dedicated action rather than a general product update: the rate is the only
+        thing it can change. It affects orders placed from now on; existing orders keep
+        the rate that was copied onto their lines.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductGstRate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductGstRate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductGstRate'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
   /api/staff/products/{id}/publish/:
     post:
       operationId: api_staff_products_publish_create
@@ -2179,6 +2218,18 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        tax_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,2}(?:\.\d{0,2})?$
+        taxable_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        tax_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
       required:
       - form
       - id
@@ -2233,6 +2284,10 @@ components:
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         shipping:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        tax:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
@@ -2362,6 +2417,10 @@ components:
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         shipping:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        tax:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
@@ -2511,6 +2570,16 @@ components:
         farms:
           type: string
           maxLength: 255
+    PatchedStaffProductGstRate:
+      type: object
+      description: 'The only thing the gst-rate action accepts: the new rate.'
+      properties:
+        gst_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,2}(?:\.\d{0,2})?$
+          description: GST charged on top of the price, as a percentage from 0 to
+            28.
     PatchedStaffProductionStep:
       type: object
       description: One stop in the lot's making (the cane -> block log).
@@ -2671,6 +2740,10 @@ components:
         is_available:
           type: boolean
           readOnly: true
+        gst_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,2}(?:\.\d{0,2})?$
         variants:
           type: array
           items:
@@ -3232,6 +3305,12 @@ components:
           maxLength: 180
         description:
           type: string
+        gst_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,2}(?:\.\d{0,2})?$
+          description: GST charged on top of the price, as a percentage from 0 to
+            28.
         variants:
           type: array
           items:
@@ -3258,6 +3337,10 @@ components:
           items:
             type: string
         description:
+          type: array
+          items:
+            type: string
+        gst_rate:
           type: array
           items:
             type: string

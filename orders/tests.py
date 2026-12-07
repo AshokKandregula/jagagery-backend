@@ -73,11 +73,12 @@ class OrderCreationTests(CheckoutTestBase):
 
     def test_creates_order_with_server_computed_totals(self):
         # 2 × ₹180 = ₹360 subtotal; below ₹799 so ₹49 shipping; no coupon.
+        # GST at the default 5% on the goods adds ₹18 → ₹427 (was ₹409 before GST).
         response = self.client.post(self.url, self._order_payload(quantity=2), format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Decimal(response.data['subtotal']), Decimal('360.00'))
         self.assertEqual(Decimal(response.data['shipping']), Decimal('49.00'))
-        self.assertEqual(Decimal(response.data['total']), Decimal('409.00'))
+        self.assertEqual(Decimal(response.data['total']), Decimal('427.00'))
         self.assertTrue(response.data['code'].startswith('VAJ-'))
         self.assertEqual(len(response.data['items']), 1)
 
@@ -89,19 +90,20 @@ class OrderCreationTests(CheckoutTestBase):
         self.assertEqual(Decimal(response.data['subtotal']), Decimal('180.00'))
 
     def test_free_shipping_over_threshold(self):
-        # 5 × ₹180 = ₹900 ≥ ₹799 → free shipping.
+        # 5 × ₹180 = ₹900 ≥ ₹799 → free shipping. Plus 5% GST (₹45) → ₹945.
         response = self.client.post(self.url, self._order_payload(quantity=5), format='json')
         self.assertEqual(Decimal(response.data['shipping']), Decimal('0.00'))
-        self.assertEqual(Decimal(response.data['total']), Decimal('900.00'))
+        self.assertEqual(Decimal(response.data['total']), Decimal('945.00'))
 
     def test_coupon_percentage_discount(self):
         Coupon.objects.create(code='HARVEST10', percent_off=10)
-        # 5 × ₹180 = ₹900; 10% = ₹90 off; free shipping → total ₹810.
+        # 5 × ₹180 = ₹900; 10% = ₹90 off; free shipping → ₹810 of goods.
+        # GST is charged on the discounted value: 5% of ₹810 = ₹40.50 → total ₹850.50.
         response = self.client.post(
             self.url, self._order_payload(quantity=5, coupon='HARVEST10'), format='json',
         )
         self.assertEqual(Decimal(response.data['discount']), Decimal('90.00'))
-        self.assertEqual(Decimal(response.data['total']), Decimal('810.00'))
+        self.assertEqual(Decimal(response.data['total']), Decimal('850.50'))
         self.assertEqual(response.data['coupon_code'], 'HARVEST10')
 
     def test_unknown_coupon_is_rejected(self):
