@@ -28,7 +28,11 @@ class AddressSerializer(serializers.ModelSerializer):
 # --- Checkout INPUT serializers (what the client posts) ---------------------
 
 class OrderItemInputSerializer(serializers.Serializer):
-    variant = serializers.PrimaryKeyRelatedField(queryset=ProductVariant.objects.all())
+    # select_related: checkout reads each product's GST rate, so load it with the
+    # variant instead of one query per item inside the transaction.
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.select_related('product'),
+    )
     quantity = serializers.IntegerField(min_value=1)
 
 

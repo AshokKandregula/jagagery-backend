@@ -69,6 +69,16 @@ class AllocateDiscountTests(SimpleTestCase):
     def test_no_lines(self):
         self.assertEqual(allocate_discount([], Decimal('5.00')), [])
 
+    def test_a_discount_larger_than_the_subtotal_is_capped_at_the_subtotal(self):
+        # Review finding B6: a share must never exceed its line, or the taxable
+        # value (and the tax) would go negative.
+        shares = allocate_discount([Decimal('10.00'), Decimal('5.00')], Decimal('20.00'))
+        self.assertEqual(shares, [Decimal('10.00'), Decimal('5.00')])
+
+    def test_a_negative_discount_gives_zero_shares(self):
+        shares = allocate_discount([Decimal('10.00')], Decimal('-1.00'))
+        self.assertEqual(shares, [Decimal('0.00')])
+
 
 # =============================================================================
 # 2) The order API — GST calculated by the server and frozen on the order.
@@ -302,3 +312,60 @@ class OrderTaxConsequenceTests(CheckoutTestBase):
         self.assertEqual(Decimal(response.data['shipping']), Decimal('49.00'))
         self.assertEqual(Decimal(response.data['tax']), Decimal('39.00'))
         self.assertEqual(Decimal(response.data['total']), Decimal('868.00'))
+
+
+# =============================================================================
+# 4) Added after code review.
+# =============================================================================
+
+class LotSplitRoundingTests(CheckoutTestBase):
+    """Review finding B1 — accepted and pinned here so it cannot change unnoticed.
+
+    Order lines are per LOT (stock is reserved lot by lot) and GST is rounded per
+    order line. So when one bag line is served from two lots and the half-paisa
+    rounds up on each part, the customer pays one paisa more than if the same
+    quantity had come from a single lot.
+    """
+
+    url = '/api/orders/'
+
+    def setUp(self):
+        super().setUp()
+        self.variant.price = Decimal('10.10')
+        self.variant.save(update_fields=['price'])
+
+    def test_one_lot_two_units(self):
+        response = self.client.post(self.url, self._order_payload(quantity=2), format='json')
+
+        self.assertEqual(len(response.data['items']), 1)
+        self.assertEqual(Decimal(response.data['tax']), Decimal('1.01'))   # 20.20 × 5%
+
+    def test_two_lots_one_unit_each_costs_one_paisa_more(self):
+        today = timezone.localdate()
+        InventoryItem.objects.filter(variant=self.variant).update(quantity=1)
+        second = Batch.objects.create(
+            batch_code='AJ-SPLIT', manufactured_on=today,
+            expires_on=today + timedelta(days=120),
+            pressed_kg=Decimal('10.00'), remaining_kg=Decimal('10.00'),
+        )
+        InventoryItem.objects.create(variant=self.variant, batch=second, quantity=1)
+
+        response = self.client.post(self.url, self._order_payload(quantity=2), format='json')
+
+        self.assertEqual(len(response.data['items']), 2)
+        # 10.10 × 5% = 0.505 → 0.51 on each part.
+        self.assertEqual(Decimal(response.data['tax']), Decimal('1.02'))
+
+
+class CheckoutVariantLoadingTests(SimpleTestCase):
+    """Review finding B7: checkout reads each product's GST rate, so the order
+    input must load the product together with the variant rather than one query
+    per item. (The order *response* still looks products up per line; that is how
+    it behaved before GST and is not changed here.)"""
+
+    def test_order_items_load_the_product_with_the_variant(self):
+        from .serializers import OrderItemInputSerializer
+
+        queryset = OrderItemInputSerializer().fields['variant'].queryset
+
+        self.assertIn('product', queryset.query.select_related or {})

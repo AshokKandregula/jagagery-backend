@@ -1698,13 +1698,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedStaffProductGstRate'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedStaffProductGstRate'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/PatchedStaffProductGstRate'
+              type: object
+              properties:
+                gst_rate:
+                  type: string
+                  format: decimal
+                  description: GST percentage from 0 to 28, at most 2 decimal places.
+              required:
+              - gst_rate
       security:
       - StaffTokenAuth: []
       - TokenAuth: []
@@ -1714,6 +1715,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Product'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductGstRateError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
           description: ''
   /api/staff/products/{id}/publish/:
     post:
@@ -2570,16 +2589,6 @@ components:
         farms:
           type: string
           maxLength: 255
-    PatchedStaffProductGstRate:
-      type: object
-      description: 'The only thing the gst-rate action accepts: the new rate.'
-      properties:
-        gst_rate:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,2}(?:\.\d{0,2})?$
-          description: GST charged on top of the price, as a percentage from 0 to
-            28.
     PatchedStaffProductionStep:
       type: object
       description: One stop in the lot's making (the cane -> block log).
@@ -3350,6 +3359,15 @@ components:
             $ref: '#/components/schemas/StaffProductVariantCreateError'
           description: Errors use the same zero-based order as submitted variants.
         non_field_errors:
+          type: array
+          items:
+            type: string
+    StaffProductGstRateError:
+      type: object
+      description: 'Document the 400 body of the gst-rate action: messages for the
+        one field.'
+      properties:
+        gst_rate:
           type: array
           items:
             type: string

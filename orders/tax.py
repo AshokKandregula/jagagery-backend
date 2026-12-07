@@ -31,6 +31,9 @@ def allocate_discount(line_totals, discount):
     subtotal = sum(line_totals, Decimal('0'))
     if not line_totals or subtotal <= 0 or discount <= 0:
         return [Decimal('0.00') for _ in line_totals]
+    # A discount can never take more than the goods are worth; without this cap a
+    # share could exceed its line and make the taxable value (and the tax) negative.
+    discount = min(discount, subtotal)
 
     exact = [discount * line_total / subtotal for line_total in line_totals]
     shares = [value.quantize(PAISA, rounding=ROUND_DOWN) for value in exact]

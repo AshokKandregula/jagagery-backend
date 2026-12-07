@@ -6,7 +6,11 @@ from .models import Address, Coupon, Order, OrderItem
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
     extra = 0
-    readonly_fields = ['variant', 'quantity', 'unit_price', 'line_total']
+    # Prices and the GST snapshot are frozen at checkout; the admin shows them only.
+    readonly_fields = [
+        'variant', 'quantity', 'unit_price', 'line_total',
+        'tax_rate', 'taxable_value', 'tax_amount',
+    ]
 
 
 @admin.register(Order)
@@ -14,6 +18,8 @@ class OrderAdmin(admin.ModelAdmin):
     list_display = ['code', 'customer', 'status', 'payment_method', 'total', 'created_at']
     list_filter = ['status', 'payment_method']
     search_fields = ['code', 'customer__phone', 'ship_name']
+    # GST is the sum of the lines' frozen tax; editing it here would break that.
+    readonly_fields = ['tax']
     inlines = [OrderItemInline]
 
 

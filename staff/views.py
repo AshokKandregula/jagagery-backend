@@ -47,6 +47,7 @@ from .serializers import (
     StaffProductionStepSerializer,
     StaffProductCreateErrorSerializer,
     StaffProductCreateSerializer,
+    StaffProductGstRateErrorSerializer,
     StaffProductGstRateSerializer,
     StaffSignupErrorSerializer,
     StaffSignupSerializer,
@@ -340,8 +341,27 @@ class StaffProductViewSet(mixins.ListModelMixin,
         return Response(ProductSerializer(refreshed).data)
 
     @extend_schema(
-        request=StaffProductGstRateSerializer,
-        responses={200: ProductSerializer},
+        # Spelled out rather than derived from the serializer: for PATCH the schema
+        # generator would mark every field optional, but this action requires the rate.
+        request={
+            'application/json': {
+                'type': 'object',
+                'properties': {
+                    'gst_rate': {
+                        'type': 'string',
+                        'format': 'decimal',
+                        'description': 'GST percentage from 0 to 28, at most 2 decimal places.',
+                    },
+                },
+                'required': ['gst_rate'],
+            },
+        },
+        responses={
+            200: ProductSerializer,
+            400: StaffProductGstRateErrorSerializer,
+            401: StaffDetailSerializer,
+            403: StaffDetailSerializer,
+        },
     )
     @action(detail=True, methods=['patch'], url_path='gst-rate')
     def gst_rate(self, request, pk=None):

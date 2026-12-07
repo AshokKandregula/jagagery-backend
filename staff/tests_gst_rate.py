@@ -149,3 +149,34 @@ class StaffGstRateTests(APITestCase):
 
         self.assertEqual(res.status_code, 200)
         self.assertEqual(Decimal(res.data['tax']), Decimal('18.00'))
+
+
+class GstRateContractTests(APITestCase):
+    """Review finding B3: the published contract must describe the action truthfully."""
+
+    def setUp(self):
+        from drf_spectacular.generators import SchemaGenerator
+        schema = SchemaGenerator().get_schema(request=None, public=True)
+        self.operation = schema['paths']['/api/staff/products/{id}/gst-rate/']['patch']
+        self.components = schema['components']['schemas']
+
+    def _resolve(self, node):
+        if '$ref' in node:
+            return self.components[node['$ref'].split('/')[-1]]
+        return node
+
+    def test_the_request_body_requires_gst_rate(self):
+        body = self._resolve(
+            self.operation['requestBody']['content']['application/json']['schema'],
+        )
+        self.assertIn('gst_rate', body.get('required', []))
+
+    def test_error_responses_are_documented(self):
+        for code in ('200', '400', '401', '403'):
+            self.assertIn(code, self.operation['responses'])
+
+    def test_the_400_body_is_a_list_of_messages_for_gst_rate(self):
+        error = self._resolve(
+            self.operation['responses']['400']['content']['application/json']['schema'],
+        )
+        self.assertEqual(error['properties']['gst_rate']['type'], 'array')

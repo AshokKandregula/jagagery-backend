@@ -204,6 +204,12 @@ class StaffProductGstRateSerializer(serializers.Serializer):
     gst_rate = gst_rate_field()
 
 
+class StaffProductGstRateErrorSerializer(serializers.Serializer):
+    """Document the 400 body of the gst-rate action: messages for the one field."""
+
+    gst_rate = serializers.ListField(child=serializers.CharField(), required=False)
+
+
 class StaffProductCreateSerializer(serializers.ModelSerializer):
     """Create a draft product and its required initial variants as one payload."""
 
