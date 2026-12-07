@@ -262,6 +262,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
           description: ''
+  /api/offers/:
+    get:
+      operationId: api_offers_list
+      description: Active coupons marked public, for banners on the storefront and
+        the app.
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Offer'
+          description: ''
   /api/orders/:
     get:
       operationId: api_orders_list
@@ -2066,6 +2084,34 @@ components:
         * `SUGARCANE` - Sugarcane
         * `PALM` - Palm
         * `COCONUT` - Coconut
+    Offer:
+      type: object
+      description: What a shopper may know about an advertised coupon — no id, no
+        flags.
+      properties:
+        code:
+          type: string
+          readOnly: true
+        percent_off:
+          type: integer
+          readOnly: true
+          nullable: true
+        amount_off:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+        min_subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          readOnly: true
+      required:
+      - amount_off
+      - code
+      - min_subtotal
+      - percent_off
     OrderCreate:
       type: object
       description: Validates a checkout request and builds the Order with server-side
@@ -2364,6 +2410,8 @@ components:
           format: decimal
           pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
         is_active:
+          type: boolean
+        is_public:
           type: boolean
     PatchedStaffInventory:
       type: object
@@ -2800,6 +2848,8 @@ components:
           format: decimal
           pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
         is_active:
+          type: boolean
+        is_public:
           type: boolean
       required:
       - code

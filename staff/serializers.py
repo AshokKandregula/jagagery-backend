@@ -493,6 +493,7 @@ class StaffCouponSerializer(serializers.ModelSerializer):
         model = Coupon
         fields = [
             'id', 'code', 'percent_off', 'amount_off', 'min_subtotal', 'is_active',
+            'is_public',
         ]
 
 
