@@ -359,9 +359,10 @@ class LotSplitRoundingTests(CheckoutTestBase):
 
 class CheckoutVariantLoadingTests(SimpleTestCase):
     """Review finding B7: checkout reads each product's GST rate, so the order
-    input must load the product together with the variant rather than one query
-    per item. (The order *response* still looks products up per line; that is how
-    it behaved before GST and is not changed here.)"""
+    input must load the product in the same query as its variant, not in a second
+    query per item. (Variants are still fetched one by one, and the order
+    *response* still looks products up per line; both behaved that way before
+    GST and are not changed here.)"""
 
     def test_order_items_load_the_product_with_the_variant(self):
         from .serializers import OrderItemInputSerializer
