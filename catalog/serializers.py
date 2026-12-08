@@ -126,7 +126,7 @@ class ProductSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'jaggery_type', 'jaggery_type_display',
             'description', 'subtitle', 'use_cases', 'nutrition', 'rating', 'review_count',
-            'is_published', 'is_available', 'variants', 'current_lot',
+            'is_published', 'is_available', 'gst_rate', 'variants', 'current_lot',
         ]
 
 

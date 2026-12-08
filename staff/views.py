@@ -47,6 +47,8 @@ from .serializers import (
     StaffProductionStepSerializer,
     StaffProductCreateErrorSerializer,
     StaffProductCreateSerializer,
+    StaffProductGstRateErrorSerializer,
+    StaffProductGstRateSerializer,
     StaffSignupErrorSerializer,
     StaffSignupSerializer,
     StaffUserSerializer,
@@ -335,6 +337,45 @@ class StaffProductViewSet(mixins.ListModelMixin,
         product = self.get_object()
         product.is_published = False
         product.save(update_fields=['is_published'])
+        refreshed = self.get_queryset().get(pk=product.pk)
+        return Response(ProductSerializer(refreshed).data)
+
+    @extend_schema(
+        # Spelled out rather than derived from the serializer: for PATCH the schema
+        # generator would mark every field optional, but this action requires the rate.
+        request={
+            'application/json': {
+                'type': 'object',
+                'properties': {
+                    'gst_rate': {
+                        'type': 'string',
+                        'format': 'decimal',
+                        'description': 'GST percentage from 0 to 28, at most 2 decimal places.',
+                    },
+                },
+                'required': ['gst_rate'],
+            },
+        },
+        responses={
+            200: ProductSerializer,
+            400: StaffProductGstRateErrorSerializer,
+            401: StaffDetailSerializer,
+            403: StaffDetailSerializer,
+        },
+    )
+    @action(detail=True, methods=['patch'], url_path='gst-rate')
+    def gst_rate(self, request, pk=None):
+        """Set the GST percentage charged on top of this product's price (0–28).
+
+        A dedicated action rather than a general product update: the rate is the only
+        thing it can change. It affects orders placed from now on; existing orders keep
+        the rate that was copied onto their lines.
+        """
+        product = self.get_object()
+        serializer = StaffProductGstRateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        product.gst_rate = serializer.validated_data['gst_rate']
+        product.save(update_fields=['gst_rate', 'updated_at'])
         refreshed = self.get_queryset().get(pk=product.pk)
         return Response(ProductSerializer(refreshed).data)
 
