@@ -1,9 +1,10 @@
 """Tests for staff Batches & Inventory management."""
 
-from datetime import date
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
@@ -23,9 +24,13 @@ class StaffStockTests(APITestCase):
             product=self.product, sku='AJ-BLK-500', pack_size_grams=500,
             price=Decimal('180'), mrp=Decimal('200'),
         )
+        # Dates are built from today so the lot is in date whenever the suite
+        # runs: a fixed expiry turns these tests red the day after it passes.
+        self.today = timezone.localdate()
         self.batch = Batch.objects.create(
             batch_code='AJ-1',
-            manufactured_on=date(2026, 1, 1), expires_on=date(2027, 1, 1),
+            manufactured_on=self.today - timedelta(days=30),
+            expires_on=self.today + timedelta(days=335),
             pressed_kg=Decimal('100.00'), remaining_kg=Decimal('100.00'),
         )
 
@@ -39,7 +44,8 @@ class StaffStockTests(APITestCase):
     def test_create_batch(self):
         res = self.client.post('/api/staff/batches/', {
             'batch_code': 'AJ-2',
-            'manufactured_on': '2026-02-01', 'expires_on': '2027-02-01',
+            'manufactured_on': (self.today - timedelta(days=1)).isoformat(),
+            'expires_on': (self.today + timedelta(days=364)).isoformat(),
             'purity_note': 'Nine-hour open-pan boil',
             'pressed_kg': '100.00', 'remaining_kg': '100.00',
         }, format='json')
