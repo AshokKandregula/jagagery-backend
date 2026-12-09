@@ -33,6 +33,12 @@ SECRET_KEY = os.environ.get('SECRET_KEY')
 # .env values are strings, so we compare to the text "True".
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
+# TEMPORARY, development only: no SMS provider is connected yet, so nobody can
+# receive a sign-in code. While DEBUG is on, customer sign-in accepts ANY six-digit
+# code. It follows DEBUG on purpose, so it can never be on in production.
+# Remove this (and its branch in accounts/views.py) when SMS sending is integrated.
+OTP_ACCEPT_ANY_CODE = DEBUG
+
 ALLOWED_HOSTS = []
 
 

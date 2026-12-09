@@ -9,6 +9,7 @@ Flow (design 3d/3j):
 import secrets
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -21,6 +22,10 @@ from .models import AuthToken, ConsentRecord, Customer, OtpCode
 from .serializers import CustomerSerializer, OtpRequestSerializer, OtpVerifySerializer
 
 OTP_TTL_MINUTES = 5   # a code is valid for 5 minutes
+
+
+def _is_six_digits(code: str) -> bool:
+    return len(code) == 6 and code.isascii() and code.isdigit()
 
 
 class OtpRequestView(APIView):
@@ -67,20 +72,26 @@ class OtpVerifyView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Most recent unused code for this phone that matches what they typed.
-        otp = (
-            OtpCode.objects
-            .filter(phone=data['phone'], code=data['code'], is_used=False)
-            .first()   # model Meta orders newest-first
-        )
-        if otp is None or not otp.is_valid():
-            return Response(
-                {'detail': 'Invalid or expired code.'},
-                status=status.HTTP_400_BAD_REQUEST,
+        if settings.OTP_ACCEPT_ANY_CODE and _is_six_digits(data['code']):
+            # TEMPORARY (development only, see settings.OTP_ACCEPT_ANY_CODE): no SMS is
+            # sent yet, so any six-digit code signs in. Outstanding codes are burned so
+            # none is left usable.
+            OtpCode.objects.filter(phone=data['phone'], is_used=False).update(is_used=True)
+        else:
+            # Most recent unused code for this phone that matches what they typed.
+            otp = (
+                OtpCode.objects
+                .filter(phone=data['phone'], code=data['code'], is_used=False)
+                .first()   # model Meta orders newest-first
             )
+            if otp is None or not otp.is_valid():
+                return Response(
+                    {'detail': 'Invalid or expired code.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
-        otp.is_used = True                       # burn the code so it can't be reused
-        otp.save(update_fields=['is_used'])
+            otp.is_used = True                   # burn the code so it can't be reused
+            otp.save(update_fields=['is_used'])
 
         # get_or_create: returning customers keep their record; new numbers get one.
         customer, _created = Customer.objects.get_or_create(phone=data['phone'])
