@@ -176,4 +176,9 @@ SPECTACULAR_SETTINGS = {
                    'fulfilment tracking, and provenance certificates.',
     'VERSION': '0.1.0',
     'SERVE_INCLUDE_SCHEMA': False,   # don't expose the raw schema on the docs page itself
+    # Fixed, not guessed: left unset, drf-spectacular guesses the common URL prefix
+    # with os.path.commonpath, which gives '\api' on Windows and '/api' on Linux, so
+    # operation ids and tags changed with the machine that generated the schema.
+    # '' keeps the committed contract exactly as it is (ids like api_orders_create).
+    'SCHEMA_PATH_PREFIX': '',
 }
