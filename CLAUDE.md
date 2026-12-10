@@ -184,7 +184,13 @@ python manage.py runserver
 | Check | What it runs |
 |-------|--------------|
 | `test` | `ruff check .` + `pytest -q` (Postgres 16 service available) |
-| `django-tests` | `python manage.py test` (in-memory SQLite) |
+| `django-tests` | `python manage.py test` (in-memory SQLite), then checks that `openapi-schema.yml` matches what the code generates |
+
+If `django-tests` fails on the contract step, the API changed without the schema:
+run `python manage.py spectacular --file openapi-schema.yml`, commit it, and open
+the companion hub PR. `orders/tests_journey.py` walks one order through the real
+API end to end (staff GST rate → customer sign-in → order → payment → staff
+moves it to delivered); keep it passing when you change any of those endpoints.
 
 `main` is protected: PR required, both checks required with the branch up to
 date, conversations resolved, no bypass (admins included), no force pushes.

@@ -61,3 +61,10 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python manage.py test
+      # The committed contract must match what the code generates, or the clients
+      # (and the hub copy) build against a stale API. Fix: regenerate and commit
+      #   python manage.py spectacular --file openapi-schema.yml
+      - name: API contract (openapi-schema.yml) is up to date
+        run: |
+          python manage.py spectacular --file openapi-schema.yml
+          git diff --exit-code -- openapi-schema.yml
