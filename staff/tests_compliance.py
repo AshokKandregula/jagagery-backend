@@ -1,8 +1,9 @@
 """Tests for staff Compliance endpoints: lab reports, lot origins, production steps."""
 
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib.auth.models import User
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from catalog.models import Batch, Product
@@ -21,7 +22,7 @@ class StaffComplianceTests(APITestCase):
         self.product = Product.objects.create(name='Sugarcane Jaggery')
         self.batch = Batch.objects.create(
             batch_code='AJ-1',
-            manufactured_on=date(2026, 1, 1), expires_on=date(2027, 1, 1),
+            manufactured_on=date(2026, 1, 1), expires_on=timezone.localdate() + timedelta(days=365),
         )
 
     def test_create_lab_report(self):

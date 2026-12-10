@@ -1,9 +1,10 @@
 """Tests for staff Batches & Inventory management."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
@@ -25,7 +26,7 @@ class StaffStockTests(APITestCase):
         )
         self.batch = Batch.objects.create(
             batch_code='AJ-1',
-            manufactured_on=date(2026, 1, 1), expires_on=date(2027, 1, 1),
+            manufactured_on=date(2026, 1, 1), expires_on=timezone.localdate() + timedelta(days=365),
             pressed_kg=Decimal('100.00'), remaining_kg=Decimal('100.00'),
         )
 

@@ -1,8 +1,9 @@
 """Migration coverage for removing legacy Batch.product without inventing stock."""
 
-from datetime import date
+from datetime import date, timedelta
 
 from django.db import connection
+from django.utils import timezone
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
@@ -41,13 +42,13 @@ class ProductNeutralBatchMigrationTests(TransactionTestCase):
             product=product,
             batch_code='LEGACY-ALLOCATED',
             manufactured_on=date(2026, 1, 1),
-            expires_on=date(2027, 1, 1),
+            expires_on=timezone.localdate() + timedelta(days=365),
         )
         unallocated = Batch.objects.create(
             product=product,
             batch_code='LEGACY-UNALLOCATED',
             manufactured_on=date(2026, 1, 2),
-            expires_on=date(2027, 1, 2),
+            expires_on=timezone.localdate() + timedelta(days=366),
         )
         InventoryItem.objects.create(variant=variant, batch=allocated, quantity=5)
         LabReport.objects.create(
