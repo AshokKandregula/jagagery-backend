@@ -1,0 +1,27 @@
+# impossible.md — jagagery-backend
+
+Things an agent **cannot do** here, or **must never attempt**. Read this before
+starting a task. When you hit a new one, add it here and log the event in
+[`learnings.md`](learnings.md).
+
+## Accounts and data
+
+- Do not create staff or admin accounts from the shell: the permission check blocks it. The founder signs up in the admin console or runs `createsuperuser`.
+- `python manage.py flush` alone breaks first-admin sign-up (the gate row comes from a migration). After a flush run `python manage.py migrate staff 0001` and then `python manage.py migrate`. Confirm any flush with the founder first.
+- Never print or read out `.env` values.
+
+## Database and money
+
+- The Django suite cannot run on the local Postgres: the dev user cannot create databases. `manage.py test` switches to in-memory SQLite because `test` is in the command line.
+- Never convert existing money fields or add a money field without the founder's decision.
+- Never edit a migration that has been merged.
+
+## Contract
+
+- Do not let drf-spectacular guess the URL prefix: `SCHEMA_PATH_PREFIX` stays pinned, or the schema differs between Windows and Linux.
+
+## Windows shell traps
+
+- In Git Bash call `npm.cmd` / `npx.cmd`; plain `npm` is not found.
+- `npx` with a quoted argument (`-t "two words"`) breaks in Git Bash: run it from PowerShell.
+- `grep -P` is not supported here; use `grep -E` or the search tool.
