@@ -42,6 +42,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # Agent rules stay short and dense (Class 3 milestone M01); detail lives
+      # in docs/AGENT-GUIDE.md.
+      - name: CLAUDE.md is under 120 lines
+        run: test "$(wc -l < CLAUDE.md)" -le 120 || { echo "CLAUDE.md has $(wc -l < CLAUDE.md) lines; move detail to docs/AGENT-GUIDE.md"; exit 1; }
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
