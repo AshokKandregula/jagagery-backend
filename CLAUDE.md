@@ -8,7 +8,8 @@ PostgreSQL (psycopg 3); tests on in-memory SQLite. Full explanations:
 
 1. `../jagagery/CLAUDE.md`, then `../jagagery/docs/project-context.md`
 2. `../jagagery/docs/standards/00-common.md` + `backend-django.md` (rule ids BE-xx)
-3. The code and tests of the app you will change
+3. `impossible.md` (never attempt) and `learnings.md` (past mistakes), then the
+   code and tests of the app you will change
 
 ## Operating mode (Class 2)
 
@@ -73,6 +74,13 @@ a new dependency, secret, env variable, settings or CI change · a destructive
 migration or personal-data (DPDP) change · an ambiguous brief · a failing test
 unrelated to your change.
 
+## Learnings and impossible things (Slop Meter)
+
+Before you finish a task, add a row to `learnings.md` if the founder corrected
+you, or a task or check failed for a reason you had to diagnose: what
+happened, root cause, the rule or check that now prevents it, status. Add what
+cannot or must not be done to `impossible.md`. A repeat becomes a check.
+
 ## Commands
 
 ```powershell
@@ -86,8 +94,8 @@ python manage.py spectacular --file openapi-schema.yml
 python manage.py makemigrations <app> --name <what_changed>
 ```
 
-Test first: write the failing test in `<app>/tests.py` or `tests_<topic>.py`,
-then make it pass. Run the one module while working, the full suite before the PR.
+Test first: write the test in `<app>/tests.py` or `tests_<topic>.py`, run it and
+see it fail, then make it pass. Run the one module while working, the full suite before the PR.
 
 ## Definition of done
 

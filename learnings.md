@@ -1,0 +1,29 @@
+# learnings.md — jagagery-backend (Slop Meter)
+
+Every time **the founder corrects an agent**, or **a task or check fails for a
+reason that had to be diagnosed**, add one row below before finishing the task.
+The goal is that each row ends as an automatic check, so it never happens again.
+
+- **Type:** `correction` (the founder had to correct, redo or reject work) or
+  `failure` (a task, check or run failed and needed a diagnosis).
+- **Status:** `check` = an automatic check now catches it · `rule` = written in
+  `CLAUDE.md` or `impossible.md`, not checked automatically yet · `open` =
+  nothing prevents it yet.
+- Newest last. Never delete a row; update its status when a check lands.
+- Something that cannot or must not be done goes in [`impossible.md`](impossible.md).
+
+## Slop Meter
+
+| Week (from Monday) | Corrections | Failures | Now `check` |
+|--------------------|-------------|----------|-------------|
+| 2026-11-30 | 0 | 1 | 1 |
+| 2026-12-07 | 0 | 3 | 1 |
+
+## Log
+
+| Date | Type | What happened | Root cause | Prevention | Status | Ref |
+|------|------|---------------|------------|------------|--------|-----|
+| 2026-12-06 | failure | CI red on the first scaffolding PR: ruff reported unrelated rules and pytest could not import `config` | Wider ruff defaults than intended; tests run locally with `python -m pytest`, which adds the repo to the path | `ruff.toml` rule selection, `pythonpath = .` in `pytest.ini`; CI runs the same commands | check | [backend#1](https://github.com/AshokKandregula/jagagery-backend/pull/1) |
+| 2026-12-09 | failure | `manage.py flush` deleted the staff sign-up gate row; first-admin sign-up would have been refused | The row is created by a migration, and flush does not re-run migrations | `impossible.md`: after flush, run `migrate staff 0001` then `migrate` | rule | — |
+| 2026-12-10 | failure | Tests with fixed 2027 expiry dates would have turned `main` red on 2027-01-02 | Hard-coded future dates in fixtures | Dates built from `timezone.localdate()` (rule in `CLAUDE.md`); found by running the suite with the clock moved to 2027 | rule | [backend#10](https://github.com/AshokKandregula/jagagery-backend/pull/10) |
+| 2026-12-10 | failure | The new contract CI check failed: the schema came out different on Windows and Linux | drf-spectacular guessed the URL prefix with `os.path.commonpath`, which differs by OS | `SCHEMA_PATH_PREFIX` pinned; CI fails on a stale contract | check | [backend#9](https://github.com/AshokKandregula/jagagery-backend/pull/9) |
