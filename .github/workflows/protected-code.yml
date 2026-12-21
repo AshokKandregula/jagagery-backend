@@ -1,0 +1,42 @@
+name: Protected code
+
+# Protected code (hub CLAUDE.md) merges only after the founder adds the
+# protected-code-ok label. pull_request_target runs this workflow, the check
+# and its list (.github/protected-paths) as they are on main, so a pull
+# request cannot switch off or loosen its own check. It reads the pull
+# request's file names only and never runs its code. Branch protection
+# requires the "protected-code" check. Kept out of ci.yml: the founder's
+# local CI runs ci.yml, and this check needs GitHub's pull request event.
+on:
+  pull_request_target:
+    # edited: a pull request moved to another base must be checked against it.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  protected-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the pull request's commits (never checked out or run)
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "+refs/pull/${PR}/head:refs/remotes/pull/head"
+      # The labels are read now, not from the event, so re-running an old run
+      # after the label was removed does not pass.
+      - name: Protected code needs the founder's label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 .github/protected_paths.py --self-test
+          LABELS=$(gh api "repos/${REPO}/pulls/${PR}" --jq '[.labels[].name]')
+          python3 .github/protected_paths.py "$BASE" "$HEAD_SHA" "$LABELS"
