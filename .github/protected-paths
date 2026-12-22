@@ -12,3 +12,4 @@ orders/models.py
 orders/models/*
 orders/tests_inventory_checkout.py
 .github/*
+# Rehearsal: this line exists only on a throwaway draft PR.
