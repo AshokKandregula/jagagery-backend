@@ -45,7 +45,8 @@ def start_online_payment(order: Order) -> Payment:
     payment = Payment.objects.select_related('order').filter(order=order).first()
     if payment and payment.razorpay_order_id and payment.status != Payment.Status.PAID:
         payment = ask_razorpay(payment)
-    if payment and payment.status == Payment.Status.PAID:
+    # Paid, or the bank already holds the money: never send this customer to order again.
+    if payment and (payment.status == Payment.Status.PAID or payment.has_authorized_attempt):
         return payment
     if payment is None or payment.razorpay_order_id is None:
         _refuse_unless_payable(order)

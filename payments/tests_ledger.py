@@ -62,6 +62,9 @@ class StartOnlinePaymentTests(RazorpayTestCase):
         response = self.start(order)
         self.assertEqual(response.data['status'], 'PENDING')
         self.assertIsNone(response.data['checkout'])
+        # Not even past its time is the customer told to order again.
+        Order.objects.update(payment_due_at=timezone.now() - timedelta(minutes=2))
+        self.assertEqual(self.start(order).status_code, 200)
 
     def test_a_cancelled_order_cannot_be_paid(self):
         order = self.place_order()

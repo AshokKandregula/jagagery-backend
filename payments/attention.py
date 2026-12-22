@@ -8,6 +8,7 @@ from orders.models import Order
 
 from .models import Payment, PaymentAttempt, PaymentRefund
 from .paise import from_paise
+from .refund_debt import unreturned_paise
 
 # reconcile_payments releases an unpaid order within minutes. Later than this, it is not running.
 OVERDUE = timedelta(hours=1)
@@ -58,11 +59,12 @@ def _failed_refunds():
         pk__in=PaymentAttempt.objects.to_give_back().values('pk'),
     )
     for attempt in attempts.select_related('payment__order').distinct():
-        failed = attempt.refunds.filter(status=PaymentRefund.Status.FAILED)
-        made_later = attempt.refunds.not_failed().filter(
-            created_at__gt=failed.earliest('created_at').created_at,
-        )
-        missing = sum(refund.amount_paise for refund in failed)
-        missing -= sum(refund.amount_paise for refund in made_later)
+        missing = unreturned_paise([
+            (
+                refund.amount_paise, refund.created_at,
+                refund.updated_at if refund.status == PaymentRefund.Status.FAILED else None,
+            )
+            for refund in attempt.refunds.all()
+        ])
         if missing > 0:
             yield attempt, missing
