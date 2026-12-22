@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Case, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models import F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -21,43 +21,6 @@ from orders.models import Order
 from .paise import from_paise
 
 COD_HANDLING_FEE = Decimal('25.00')   # design: "Cash on delivery · ₹25 handling fee"
-
-
-_NOTHING = Value(0, output_field=models.BigIntegerField())
-
-
-def _paise(rows):
-    """One amount out of a subquery, 0 when it finds nothing."""
-    return Coalesce(Subquery(rows, output_field=models.BigIntegerField()), _NOTHING)
-
-
-class PaymentQuerySet(models.QuerySet):
-    def refund_due(self):
-        """Payments holding money we should not keep, with the amount as `owed_paise`.
-
-        That is captured money of a cancelled order, and money captured besides the
-        payment that paid the order (paid twice, or a wrong amount).
-        """
-        captured = PaymentAttempt.objects.filter(
-            payment=OuterRef('pk'), status=PaymentAttempt.Status.CAPTURED,
-        )
-        total_captured = captured.values('payment').annotate(sum=Sum('amount_paise'))
-        that_paid = captured.filter(razorpay_payment_id=OuterRef('provider_ref'))
-        refunded = (
-            PaymentRefund.objects.not_failed()
-            .filter(attempt__payment=OuterRef('pk'), attempt__status=PaymentAttempt.Status.CAPTURED)
-            .values('attempt__payment').annotate(sum=Sum('amount_paise'))
-        )
-        return self.annotate(
-            owed_paise=(
-                _paise(total_captured.values('sum'))
-                - _paise(refunded.values('sum'))
-                - Case(
-                    When(order__status=Order.Status.CANCELLED, then=_NOTHING),
-                    default=_paise(that_paid.values('amount_paise')),
-                )
-            ),
-        ).filter(owed_paise__gt=0)
 
 
 class Payment(models.Model):
@@ -85,8 +48,6 @@ class Payment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
 
-    objects = PaymentQuerySet.as_manager()
-
     def __str__(self):
         return f'{self.order.code} · {self.provider} · {self.status}'
 
@@ -97,8 +58,13 @@ class Payment(models.Model):
             self.razorpay_order_id is not None
             and self.status != self.Status.PAID
             and may_be_paid(self.order)
-            and not self.attempts.filter(status=PaymentAttempt.Status.AUTHORIZED).exists()
+            and not self.has_authorized_attempt
         )
+
+    @property
+    def has_authorized_attempt(self):
+        """True while a bank holds the money and Razorpay has not collected it yet."""
+        return self.attempts.filter(status=PaymentAttempt.Status.AUTHORIZED).exists()
 
 
 def may_be_paid(order) -> bool:
@@ -107,15 +73,39 @@ def may_be_paid(order) -> bool:
     return order.status == Order.Status.PENDING and in_time
 
 
+class PaymentAttemptQuerySet(models.QuerySet):
+    def to_give_back(self):
+        """Captured money we should not keep, with what is left of it as `owed_paise`.
+
+        That is all money of a cancelled order, and any payment besides the one that paid
+        the order: paid twice, or with a wrong amount.
+        """
+        refunded = (
+            PaymentRefund.objects.not_failed().filter(attempt=OuterRef('pk'))
+            .order_by().values('attempt').annotate(sum=Sum('amount_paise')).values('sum')
+        )
+        paid_a_live_order = (
+            Q(payment__status=Payment.Status.PAID)
+            & Q(payment__provider_ref=F('razorpay_payment_id'))
+            & ~Q(payment__order__status=Order.Status.CANCELLED)
+        )
+        already_back = Coalesce(Subquery(refunded), 0, output_field=models.BigIntegerField())
+        return (
+            self.filter(status=PaymentAttempt.Status.CAPTURED)
+            .exclude(paid_a_live_order)
+            .annotate(owed_paise=F('amount_paise') - already_back)
+            .filter(owed_paise__gt=0)
+        )
+
+
 class PaymentAttempt(models.Model):
-    """One try to pay, as Razorpay last described it."""
+    """One try to pay, as Razorpay last described it. Refunds are rows of their own."""
 
     class Status(models.TextChoices):
         CREATED = 'CREATED', 'Created'
         FAILED = 'FAILED', 'Failed'
         AUTHORIZED = 'AUTHORIZED', 'Authorised'
         CAPTURED = 'CAPTURED', 'Captured'
-        REFUNDED = 'REFUNDED', 'Refunded'
 
     payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name='attempts')
     razorpay_payment_id = models.CharField(max_length=40, unique=True)
@@ -127,6 +117,8 @@ class PaymentAttempt(models.Model):
     error_code = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = PaymentAttemptQuerySet.as_manager()
 
     class Meta:
         ordering = ['created_at', 'id']

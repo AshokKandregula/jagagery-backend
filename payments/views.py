@@ -41,6 +41,10 @@ NOT_AVAILABLE = (
 )
 NO_ANSWER = 'The payment service did not answer. Your order is safe; try again in a minute.'
 
+NOT_ACCEPTED = (
+    'Online payment did not work for this order. You can place it again with cash on delivery.'
+)
+
 
 def _detail(message, code):
     return Response(PaymentErrorSerializer({'detail': message}).data, status=code)
@@ -106,8 +110,11 @@ class PaymentViewSet(viewsets.GenericViewSet):
                 payment = start_online_payment(order)
             except PaymentRefused as exc:
                 return _detail(str(exc), status.HTTP_400_BAD_REQUEST)
-            except gateway.GatewayError:
-                logger.exception('Order %s: online payment did not start', order.code)
+            except gateway.GatewayRejected as exc:
+                logger.error('Order %s: online payment did not start. %s', order.code, exc)
+                return _detail(NOT_ACCEPTED, status.HTTP_503_SERVICE_UNAVAILABLE)
+            except gateway.GatewayError as exc:
+                logger.error('Order %s: online payment did not start. %s', order.code, exc)
                 return _detail(NO_ANSWER, status.HTTP_503_SERVICE_UNAVAILABLE)
         return Response(
             PaymentSerializer(payment).data,
@@ -138,8 +145,8 @@ class PaymentViewSet(viewsets.GenericViewSet):
             )
         except PaymentRefused as exc:
             return _detail(str(exc), status.HTTP_400_BAD_REQUEST)
-        except gateway.GatewayError:
-            logger.exception('Order %s: payment could not be checked', payment.order.code)
+        except gateway.GatewayError as exc:
+            logger.error('Order %s: payment could not be checked. %s', payment.order.code, exc)
             return _detail(NO_ANSWER, status.HTTP_503_SERVICE_UNAVAILABLE)
         return Response(PaymentSerializer(payment).data)
 
@@ -163,6 +170,11 @@ class RazorpayWebhookView(APIView):
             [settings.RAZORPAY_WEBHOOK_SECRET, settings.RAZORPAY_WEBHOOK_SECRET_PREVIOUS],
         )
         if not is_signed:
+            logger.warning(
+                'Refused a Razorpay event: %s',
+                'wrong signature' if settings.RAZORPAY_WEBHOOK_SECRET
+                else 'RAZORPAY_WEBHOOK_SECRET is not set',
+            )
             return _detail('Invalid signature.', status.HTTP_400_BAD_REQUEST)
         event_id = request.headers.get('X-Razorpay-Event-Id', '')
         if not event_id:

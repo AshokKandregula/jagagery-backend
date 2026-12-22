@@ -16,7 +16,7 @@ from orders.models import Order
 from orders.stock import return_stock
 
 from . import gateway
-from .models import Payment, PaymentAttempt, may_be_paid
+from .models import Payment, PaymentAttempt, PaymentRefund, may_be_paid
 from .paise import to_paise
 from .signatures import checkout_signature_ok
 
@@ -31,8 +31,9 @@ _PROGRESS = [
     PaymentAttempt.Status.FAILED,
     PaymentAttempt.Status.AUTHORIZED,
     PaymentAttempt.Status.CAPTURED,
-    PaymentAttempt.Status.REFUNDED,
 ]
+
+_OPEN_REFUND = {PaymentRefund.Status.REQUESTED, PaymentRefund.Status.PENDING}
 
 
 class PaymentRefused(Exception):
@@ -48,6 +49,8 @@ def start_online_payment(order: Order) -> Payment:
         return payment
     if payment is None or payment.razorpay_order_id is None:
         _refuse_unless_payable(order)
+        if order.total == 0:
+            return _settle_free_order(order)
         razorpay_order_id = gateway.create_order(
             amount_paise=to_paise(order.total),
             currency=settings.RAZORPAY_CURRENCY,
@@ -65,6 +68,15 @@ def start_online_payment(order: Order) -> Payment:
 def _refuse_unless_payable(order):
     if not may_be_paid(order):
         raise PaymentRefused('This order can no longer be paid. Please place it again.')
+
+
+def _settle_free_order(order):
+    """A coupon took off everything: there is nothing to pay and nothing to ask Razorpay."""
+    payment, _ = Payment.objects.get_or_create(order=order, defaults={
+        'provider': Payment.Provider.RAZORPAY, 'amount': order.total,
+        'status': Payment.Status.PAID, 'paid_at': timezone.now(),
+    })
+    return payment
 
 
 @transaction.atomic
@@ -99,8 +111,18 @@ def confirm_payment(payment: Payment, *, razorpay_payment_id: str, signature: st
 
 
 def ask_razorpay(payment: Payment) -> Payment:
-    """Record everything Razorpay knows about this payment."""
-    return record_payments(payment.pk, gateway.fetch_order_payments(payment.razorpay_order_id))
+    """Record everything Razorpay knows about this payment, refunds included."""
+    results = gateway.fetch_order_payments(payment.razorpay_order_id)
+    refunds = [
+        refund
+        for result in results if result.refunded_paise
+        for refund in gateway.fetch_refunds(result.id)
+    ]
+    with transaction.atomic():
+        recorded = record_payments(payment.pk, results)
+        for refund in refunds:
+            record_refund(refund)
+    return recorded
 
 
 @transaction.atomic
@@ -112,17 +134,19 @@ def record_payments(payment_pk: int, results: list[gateway.GatewayPayment]) -> P
     for result in results:
         if result.razorpay_order_id != payment.razorpay_order_id:
             raise PaymentRefused('This payment belongs to another order.')
-        _record_attempt(payment, result)
-        _apply(payment, result)
+        attempt = _record_attempt(payment, result)
+        if payment.status != Payment.Status.PAID:
+            _apply(payment, attempt, is_refunded=result.refunded_paise > 0)
     return payment
 
 
 def _record_attempt(payment, result):
+    """Return the stored attempt, moved forward if this result is news."""
     attempt = PaymentAttempt.objects.filter(razorpay_payment_id=result.id).first()
     if attempt is None:
         attempt = PaymentAttempt(payment=payment, razorpay_payment_id=result.id)
     elif _PROGRESS.index(result.status) <= _PROGRESS.index(attempt.status):
-        return
+        return attempt
     attempt.amount_paise = result.amount_paise
     attempt.currency = result.currency
     attempt.status = result.status
@@ -130,27 +154,27 @@ def _record_attempt(payment, result):
     attempt.upi_id_masked = result.upi_id_masked
     attempt.error_code = result.error_code
     attempt.save()
+    return attempt
 
 
-def _apply(payment, result):
-    """Pay the order if this result proves it. A paid payment never changes again."""
-    if payment.status == Payment.Status.PAID:
-        return
-    if result.status == PaymentAttempt.Status.CAPTURED:
-        expected = (to_paise(payment.amount), payment.currency)
-        if (result.amount_paise, result.currency) == expected:
-            _mark_paid(payment, result)
+def _apply(payment, attempt, *, is_refunded):
+    """Pay the order if the stored attempt proves it. Never decide from the event itself:
+    it may be older than what we know."""
+    if attempt.status == PaymentAttempt.Status.CAPTURED:
+        held = (attempt.refundable_paise, attempt.currency)
+        if not is_refunded and held == (to_paise(payment.amount), payment.currency):
+            _mark_paid(payment, attempt)
         else:
             logger.error('Order %s: captured money does not match the order', payment.order.code)
-    elif result.status == PaymentAttempt.Status.FAILED:
+    elif attempt.status == PaymentAttempt.Status.FAILED:
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=['status'])
 
 
-def _mark_paid(payment, result):
+def _mark_paid(payment, attempt):
     payment.status = Payment.Status.PAID
     payment.paid_at = timezone.now()
-    payment.provider_ref = result.id
+    payment.provider_ref = attempt.razorpay_payment_id
     payment.save(update_fields=['status', 'paid_at', 'provider_ref'])
     order = payment.order
     if order.status == Order.Status.CANCELLED:
@@ -170,9 +194,8 @@ def release_unpaid_order(order_pk: int) -> bool:
     due_at = order.payment_due_at
     if due_at is None or timezone.now() < due_at + RELEASE_GRACE:
         return False
-    if PaymentAttempt.objects.filter(
-        payment__order=order, status=PaymentAttempt.Status.AUTHORIZED,
-    ).exists():
+    payment = Payment.objects.filter(order=order).first()
+    if payment is not None and payment.has_authorized_attempt:
         return False
     order.status = Order.Status.CANCELLED
     order.payment_due_at = None
@@ -180,3 +203,32 @@ def release_unpaid_order(order_pk: int) -> bool:
     return_stock(order)
     Payment.objects.filter(order=order).update(status=Payment.Status.FAILED)
     return True
+
+
+@transaction.atomic
+def record_refund(result: gateway.GatewayRefund) -> None:
+    """Write what Razorpay reported about a refund: ours, or one made in its dashboard."""
+    attempt = PaymentAttempt.objects.select_for_update().get(
+        razorpay_payment_id=result.razorpay_payment_id,
+    )
+    refund = (
+        attempt.refunds.filter(razorpay_refund_id=result.id).first()
+        or attempt.refunds.filter(idempotency_key=result.receipt).first()
+    )
+    if refund is None:
+        attempt.refunds.create(
+            # A staff key cannot contain a colon, so this can never clash with one.
+            idempotency_key=f'razorpay:{result.id}', razorpay_refund_id=result.id,
+            amount_paise=result.amount_paise, status=result.status,
+        )
+    # A finished refund stays as it is. Without Razorpay's id, FAILED was only our own guess.
+    elif refund.status in _OPEN_REFUND or refund.razorpay_refund_id is None:
+        refund.razorpay_refund_id = result.id
+        refund.status = result.status
+        refund.save(update_fields=['razorpay_refund_id', 'status', 'updated_at'])
+
+
+def ask_razorpay_about_refunds(attempt: PaymentAttempt) -> None:
+    """Record every refund Razorpay knows for this payment."""
+    for result in gateway.fetch_refunds(attempt.razorpay_payment_id):
+        record_refund(result)

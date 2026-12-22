@@ -40,6 +40,7 @@ class GatewayPayment:
     amount_paise: int
     currency: str
     status: PaymentAttempt.Status
+    refunded_paise: int
     method: str
     upi_id_masked: str
     error_code: str
@@ -52,7 +53,8 @@ class GatewayPayment:
                 razorpay_order_id=entity['order_id'] or '',
                 amount_paise=int(entity['amount']),
                 currency=entity['currency'],
-                status=PaymentAttempt.Status(entity['status'].upper()),
+                status=_attempt_status(entity['status']),
+                refunded_paise=int(entity.get('amount_refunded') or 0),
                 method=entity.get('method') or '',
                 upi_id_masked=mask_upi_id(entity.get('vpa')),
                 error_code=entity.get('error_code') or '',
@@ -85,6 +87,13 @@ class GatewayRefund:
             raise MalformedEntity('Not a Razorpay refund.') from exc
 
 
+def _attempt_status(razorpay_status: str) -> PaymentAttempt.Status:
+    # To us a refunded payment is a captured one: our refund rows say what went back.
+    if razorpay_status == 'refunded':
+        return PaymentAttempt.Status.CAPTURED
+    return PaymentAttempt.Status(razorpay_status.upper())
+
+
 def mask_upi_id(upi_id: str | None) -> str:
     """'lakshmi@okbank' -> 'l***@okbank'."""
     if not upi_id:
@@ -105,10 +114,10 @@ def _call(method, *args, **options):
     try:
         return method(*args, timeout=TIMEOUT_SECONDS, **options)
     except errors.BadRequestError as exc:
-        raise GatewayRejected('Razorpay refused the request.') from exc
+        raise GatewayRejected(f'Razorpay refused: {exc}') from exc
     # OSError: every network error of the SDK's HTTP library is one.
     except (errors.GatewayError, errors.ServerError, OSError) as exc:
-        raise GatewayUnavailable('Razorpay did not answer.') from exc
+        raise GatewayUnavailable(f'Razorpay did not answer: {type(exc).__name__}') from exc
 
 
 def create_order(*, amount_paise: int, currency: str, receipt: str) -> str:
@@ -130,6 +139,11 @@ def fetch_payment(razorpay_payment_id: str) -> GatewayPayment:
 def fetch_order_payments(razorpay_order_id: str) -> list[GatewayPayment]:
     reply = _call(get_client().order.payments, razorpay_order_id)
     return [GatewayPayment.from_entity(entity) for entity in reply['items']]
+
+
+def fetch_refunds(razorpay_payment_id: str) -> list[GatewayRefund]:
+    reply = _call(get_client().payment.fetch_multiple_refund, razorpay_payment_id)
+    return [GatewayRefund.from_entity(entity) for entity in reply['items']]
 
 
 def refund(*, razorpay_payment_id: str, amount_paise: int, key: str) -> GatewayRefund:

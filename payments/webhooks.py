@@ -1,11 +1,14 @@
 """What each Razorpay webhook event does."""
 
+import logging
+
 from django.db import transaction
 
 from .gateway import GatewayPayment, GatewayRefund, MalformedEntity
-from .ledger import record_payments
-from .models import Payment, RazorpayEvent
-from .refunds import record_refund
+from .ledger import record_payments, record_refund
+from .models import Payment, PaymentAttempt, RazorpayEvent
+
+logger = logging.getLogger(__name__)
 
 DUPLICATE = 'DUPLICATE'
 
@@ -38,10 +41,12 @@ def _record(event_type, body):
     result = GatewayPayment.from_entity(_entity(body, 'payment'))
     payment = Payment.objects.filter(razorpay_order_id=result.razorpay_order_id).first()
     if payment is None:
+        if result.status == PaymentAttempt.Status.CAPTURED:
+            logger.warning('Razorpay captured money for an order we do not know')
         return False
     record_payments(payment.pk, [result])
     if event_type in _REFUND_EVENTS:
-        record_refund(payment, GatewayRefund.from_entity(_entity(body, 'refund')))
+        record_refund(GatewayRefund.from_entity(_entity(body, 'refund')))
     return True
 
 

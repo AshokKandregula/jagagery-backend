@@ -23,6 +23,11 @@ class OrderAdmin(admin.ModelAdmin):
     readonly_fields = ['tax', 'payment_due_at']
     inlines = [OrderItemInline]
 
+    def get_readonly_fields(self, request, obj=None):
+        # Until it is paid, only a payment or reconcile_payments may move an order.
+        unpaid = obj is not None and obj.payment_due_at is not None
+        return [*self.readonly_fields, 'status'] if unpaid else self.readonly_fields
+
 
 @admin.register(Coupon)
 class CouponAdmin(admin.ModelAdmin):

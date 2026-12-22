@@ -3,6 +3,7 @@
 Schedule it every five to ten minutes. Safe to run twice, and at the same time.
 """
 
+import logging
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
@@ -10,28 +11,35 @@ from django.db.models import Q
 from django.utils import timezone
 
 from orders.models import Order
+from payments.attention import payments_needing_attention
 from payments.gateway import GatewayError
-from payments.ledger import ask_razorpay, release_unpaid_order
+from payments.ledger import ask_razorpay, ask_razorpay_about_refunds, release_unpaid_order
 from payments.models import Payment, PaymentAttempt, PaymentRefund
-from payments.paise import from_paise
 
-# Money can still arrive this long after an order was released.
-WATCH_AFTER_RELEASE = timedelta(days=1)
+logger = logging.getLogger(__name__)
+
+# An order released in the day after it was placed is still watched for late money. After
+# that only the webhook reports it.
+WATCH_AFTER_ORDER = timedelta(days=1)
 
 
 class Command(BaseCommand):
     help = 'Ask Razorpay about unpaid online orders, then cancel those past their time.'
 
     def handle(self, *args, **options):
-        unchecked = [order.code for order in self._orders() if not self._settle(order)]
-        self._report_money_to_look_at()
+        unchecked = [
+            order.code for order in self._orders_to_check() if not self._settle(order)
+        ]
+        self._update_open_refunds()
+        for order, problem in payments_needing_attention():
+            self.stdout.write(f'{order.code} {problem}')
         if unchecked:
             raise CommandError(f'Razorpay could not be asked about: {", ".join(unchecked)}.')
 
-    def _orders(self):
+    def _orders_to_check(self):
         recently_released = Q(
             status=Order.Status.CANCELLED,
-            created_at__gte=timezone.now() - WATCH_AFTER_RELEASE,
+            created_at__gte=timezone.now() - WATCH_AFTER_ORDER,
             payment__status=Payment.Status.FAILED,
             payment__razorpay_order_id__isnull=False,
         )
@@ -45,29 +53,22 @@ class Command(BaseCommand):
         if payment is not None:
             try:
                 payment = ask_razorpay(payment)
-            except GatewayError:
+            except GatewayError as exc:
+                logger.error('Order %s could not be checked. %s', order.code, exc)
                 return False
             if payment.status == Payment.Status.PAID:
                 self.stdout.write(f'{order.code}: paid')
-                return True
-            if payment.attempts.filter(status=PaymentAttempt.Status.AUTHORIZED).exists():
-                self.stdout.write(
-                    f'{order.code}: authorised but not captured, capture or void it at Razorpay',
-                )
                 return True
         if release_unpaid_order(order.pk):
             self.stdout.write(f'{order.code}: released')
         return True
 
-    def _report_money_to_look_at(self):
-        for payment in Payment.objects.refund_due().select_related('order'):
-            self.stdout.write(
-                f'{payment.order.code}: refund due, {from_paise(payment.owed_paise)} rupees',
-            )
-        for refund in PaymentRefund.objects.filter(
-            status=PaymentRefund.Status.REQUESTED,
-        ).select_related('attempt__payment__order'):
-            self.stdout.write(
-                f'{refund.attempt.payment.order.code}: refund {refund.idempotency_key} has no '
-                'answer yet, send it again with the same key',
-            )
+    def _update_open_refunds(self):
+        """Refunds finish in days. Without a webhook this is how we hear about it."""
+        for attempt in PaymentAttempt.objects.filter(refunds__status__in=[
+            PaymentRefund.Status.REQUESTED, PaymentRefund.Status.PENDING,
+        ]).distinct():
+            try:
+                ask_razorpay_about_refunds(attempt)
+            except GatewayError as exc:
+                logger.error('The refunds of attempt %s could not be checked. %s', attempt.pk, exc)

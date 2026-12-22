@@ -72,12 +72,8 @@ class Coupon(models.Model):
 
 
 class OrderQuerySet(models.QuerySet):
-    """Which orders wait for an online payment, and which the mill may work on."""
-
-    def awaiting_payment(self):
-        return self.filter(payment_due_at__isnull=False)
-
     def for_the_mill(self):
+        """Orders the mill may work on: every one that is not waiting for its payment."""
         return self.filter(payment_due_at__isnull=True)
 
 

@@ -1,11 +1,14 @@
 """Razorpay's calls to our webhook: signed, repeated, early, late and broken."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import override_settings
+from django.utils import timezone
 
 from orders.models import Order
 
+from .ledger import release_unpaid_order
 from .models import Payment, PaymentAttempt, PaymentRefund, RazorpayEvent
 from .testing import WEBHOOK_SECRET, RazorpayTestCase
 
@@ -44,6 +47,52 @@ class WebhookTests(RazorpayTestCase):
         self.assertEqual(self.confirm(self.payment.id).data['status'], 'PAID')
         self.assertEqual(Payment.objects.get().paid_at, paid_at)
         self.assertEqual(PaymentAttempt.objects.count(), 1)
+
+    def test_the_webhook_after_the_callback_changes_nothing(self):
+        entity = self.razorpay.pay('order_1')
+        paid_at = self.confirm(self.payment.id).data['paid_at']
+        response = self.deliver('order.paid', {'payment': entity})
+        self.assertEqual(response.data, {'outcome': 'PROCESSED'})
+        self.assertEqual(self.confirm(self.payment.id).data['paid_at'], paid_at)
+        self.assertEqual(PaymentAttempt.objects.count(), 1)
+
+    def test_an_authorised_payment_holds_the_order_and_closes_the_window(self):
+        held = self.razorpay.pay('order_1', status='authorized', captured=False)
+        self.deliver('payment.authorized', {'payment': held})
+        self.assertIsNone(self.start(self.order).data['checkout'])
+        Order.objects.update(payment_due_at=timezone.now() - timedelta(hours=2))
+        self.assertFalse(release_unpaid_order(self.order.pk))
+
+    def test_a_payment_already_refunded_never_pays_the_order_even_if_its_capture_comes_late(self):
+        captured = dict(self.razorpay.pay('order_1'))
+        refund = {'id': 'rfnd_1', 'payment_id': 'pay_1', 'amount': 42700, 'status': 'processed'}
+        gone = {**captured, 'status': 'refunded', 'amount_refunded': 42700}
+        self.deliver('refund.processed', {'payment': gone, 'refund': refund}, event_id='evt_1')
+        self.deliver('payment.captured', {'payment': captured}, event_id='evt_2')
+        self.assertEqual(self.status(), 'PENDING')
+        self.order.refresh_from_db()
+        self.assertIsNotNone(self.order.payment_due_at)
+
+    def test_an_order_paid_twice_owes_the_second_payment_back(self):
+        self.deliver('order.paid', {'payment': self.razorpay.pay('order_1')}, event_id='evt_1')
+        self.assertFalse(PaymentAttempt.objects.to_give_back().exists())
+        second = self.razorpay.pay('order_1', 'pay_2')
+        self.deliver('payment.captured', {'payment': second}, event_id='evt_2')
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.provider_ref, 'pay_1')
+        extra = PaymentAttempt.objects.to_give_back().get()
+        self.assertEqual((extra.razorpay_payment_id, extra.owed_paise), ('pay_2', 42700))
+
+    def test_no_personal_data_reaches_the_log(self):
+        with self.assertLogs() as logs:
+            odd = self.razorpay.pay('order_1', amount=100)
+            self.deliver('order.paid', {'payment': odd}, event_id='evt_1')
+            self.deliver('order.paid', {'payment': odd}, event_id='evt_2', secret='wrong')
+            self.deliver('order.paid', {'payment': {**odd, 'status': '?'}}, event_id='evt_3')
+        written = '\n'.join(logs.output)
+        self.assertIn(self.order.code, written)
+        for personal in ('lakshmi', '9000000001', 'example.com', 'pay_1'):
+            self.assertNotIn(personal, written)
 
     def test_a_late_failure_never_unpays_an_order(self):
         paid = self.razorpay.pay('order_1')
@@ -103,6 +152,9 @@ class WebhookTests(RazorpayTestCase):
         ):
             response = self.deliver(event, {'payment': entity}, event_id=f'evt_{number}')
             self.assertEqual(response.data, {'outcome': 'IGNORED'}, event)
+        ours = self.razorpay.pay('order_1', 'pay_2')
+        response = self.deliver('invoice.paid', {'payment': ours}, event_id='evt_9')
+        self.assertEqual(response.data, {'outcome': 'IGNORED'})
         self.assertEqual(self.status(), 'PENDING')
 
     def test_a_signed_event_without_its_payment_is_refused(self):
@@ -123,7 +175,7 @@ class WebhookTests(RazorpayTestCase):
         self.assertEqual(self.status(), 'PAID')
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.CANCELLED)
-        self.assertEqual(Payment.objects.refund_due().get().owed_paise, 42700)
+        self.assertEqual(PaymentAttempt.objects.to_give_back().get().owed_paise, 42700)
 
     def test_a_refund_made_in_the_razorpay_dashboard_is_recorded_once(self):
         payment = self.razorpay.pay('order_1')

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from django.test import override_settings
 from django.utils import timezone
+from razorpay.errors import ServerError
 from rest_framework.test import APITestCase
 
 from accounts.models import AuthToken, Customer
@@ -35,15 +36,23 @@ def sign(message, secret):
 
 
 class FakeRazorpay:
-    """Holds orders, payments and refunds in memory. Set `error` to make every call raise it."""
+    """Holds orders, payments and refunds in memory.
+
+    Set `error` to make every call raise it, or `loses_answers` to let it act and then
+    never tell us.
+    """
 
     def __init__(self):
         self.orders = {}
         self.payments = {}
         self.refunds = {}
         self.error = None
+        self.loses_answers = False
         self.order = SimpleNamespace(create=self._create_order, payments=self._order_payments)
-        self.payment = SimpleNamespace(fetch=self._fetch_payment, refund=self._refund)
+        self.payment = SimpleNamespace(
+            fetch=self._fetch_payment, refund=self._refund,
+            fetch_multiple_refund=self._payment_refunds,
+        )
 
     def pay(self, razorpay_order_id, payment_id='pay_1', **changes):
         """A customer tried to pay: Razorpay now knows this payment."""
@@ -62,6 +71,19 @@ class FakeRazorpay:
             **changes,
         }
         return self.payments[payment_id]
+
+    def finish_refund(self, key, status='processed'):
+        """The bank finished a refund; a payment refunded in full changes its status."""
+        refund = self.refunds[key]
+        refund['status'] = status
+        payment = self.payments[refund['payment_id']]
+        payment['amount_refunded'] = sum(
+            r['amount'] for r in self.refunds.values()
+            if r['payment_id'] == payment['id'] and r['status'] != 'failed'
+        )
+        is_all = payment['amount_refunded'] == payment['amount']
+        payment['status'] = 'refunded' if is_all else 'captured'
+        return {'payment': payment, 'refund': refund}
 
     def _answer(self, value):
         if self.error is not None:
@@ -89,18 +111,20 @@ class FakeRazorpay:
                 'id': f'rfnd_{len(self.refunds) + 1}', 'payment_id': payment_id,
                 'status': 'pending', **data,
             }
+        if self.loses_answers:
+            raise ServerError('timeout')
         return self.refunds[key]
+
+    def _payment_refunds(self, payment_id, **_options):
+        items = [r for r in self.refunds.values() if r['payment_id'] == payment_id]
+        return self._answer({'items': items})
 
 
 def use_fake_razorpay(test):
     """Put a fake Razorpay in place until this test ends."""
     fake = FakeRazorpay()
-    for change in (
-        patch('payments.gateway.get_client', return_value=fake),
-        override_settings(**RAZORPAY_TEST_SETTINGS),
-    ):
-        change.__enter__()
-        test.addCleanup(change.__exit__, None, None, None)
+    test.enterContext(patch('payments.gateway.get_client', return_value=fake))
+    test.enterContext(override_settings(**RAZORPAY_TEST_SETTINGS))
     return fake
 
 
@@ -128,7 +152,7 @@ class RazorpayTestCase(APITestCase):
     def sign_in(self, key='c' * 40):
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {key}')
 
-    def place_order(self, method='UPI', quantity=2):
+    def place_order(self, method='UPI', quantity=2, coupon=''):
         """2 x 180 = 360 goods + 49 shipping + 5% GST 18 = 427.00."""
         response = self.client.post('/api/orders/', {
             'items': [{'variant': self.variant.id, 'quantity': quantity}],
@@ -136,7 +160,7 @@ class RazorpayTestCase(APITestCase):
                 'name': 'Test Customer', 'phone': '+919000000001', 'line': '1 Test Street',
                 'city': 'Anakapalli', 'pincode': '531001', 'state': 'Andhra Pradesh',
             },
-            'payment_method': method,
+            'payment_method': method, 'coupon': coupon,
         }, format='json')
         self.assertEqual(response.status_code, 201, response.data)
         return Order.objects.get(pk=response.data['id'])

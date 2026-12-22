@@ -11,11 +11,25 @@ class PaymentAdmin(admin.ModelAdmin):
     list_filter = ['provider', 'status']
     search_fields = ['order__code', 'provider_ref']
 
+    # Only a cash payment can be edited here, and only whether it was paid.
+    readonly_fields = [
+        'order', 'provider', 'amount', 'handling_fee', 'currency', 'razorpay_order_id',
+        'provider_ref',
+    ]
+
+    def has_add_permission(self, request):
+        return False
+
     def has_change_permission(self, request, obj=None):
-        """Only Razorpay's proof marks an online payment paid, so staff cannot edit one."""
-        if obj is not None and obj.provider == Payment.Provider.RAZORPAY:
-            return False
-        return super().has_change_permission(request, obj)
+        """Only Razorpay's proof marks an online payment paid, so nobody can edit one."""
+        return not _is_online(obj) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return not _is_online(obj) and super().has_delete_permission(request, obj)
+
+
+def _is_online(payment):
+    return payment is not None and payment.provider == Payment.Provider.RAZORPAY
 
 
 class LedgerAdmin(admin.ModelAdmin):

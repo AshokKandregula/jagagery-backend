@@ -1,0 +1,50 @@
+"""Payments that need a person: shown on the staff dashboard and by reconcile_payments."""
+
+from datetime import timedelta
+
+from django.utils import timezone
+
+from orders.models import Order
+
+from .models import Payment, PaymentAttempt, PaymentRefund
+from .paise import from_paise
+
+# reconcile_payments releases an unpaid order within minutes. Later than this, it is not running.
+OVERDUE = timedelta(hours=1)
+FAILED_REFUND_SHOWN_FOR = timedelta(days=7)
+
+
+def payments_needing_attention() -> list[tuple[Order, str]]:
+    """Each order with what is wrong and what to do about it."""
+    now = timezone.now()
+    found = [
+        (attempt.payment.order, f'needs a refund of ₹{from_paise(attempt.owed_paise)}')
+        for attempt in PaymentAttempt.objects.to_give_back().select_related('payment__order')
+    ]
+    refunds = PaymentRefund.objects.select_related('attempt__payment__order')
+    found += [
+        (refund.attempt.payment.order,
+         f'has a refund of ₹{refund.amount} that Razorpay has not confirmed: '
+         f'send it again with the key {refund.idempotency_key}')
+        for refund in refunds.filter(status=PaymentRefund.Status.REQUESTED)
+    ]
+    found += [
+        (refund.attempt.payment.order, f'has a refund of ₹{refund.amount} that failed')
+        for refund in refunds.filter(
+            status=PaymentRefund.Status.FAILED, updated_at__gte=now - FAILED_REFUND_SHOWN_FOR,
+        )
+    ]
+    waiting = PaymentAttempt.objects.filter(
+        status=PaymentAttempt.Status.AUTHORIZED,
+    ).exclude(payment__status=Payment.Status.PAID).select_related('payment__order')
+    found += [
+        (attempt.payment.order,
+         'has a payment that was authorised but not captured: capture or void it at Razorpay')
+        for attempt in waiting
+    ]
+    found += [
+        (order, 'is unpaid, past its time and still holds stock: run reconcile_payments')
+        for order in Order.objects.filter(payment_due_at__lt=now - OVERDUE)
+        if order not in {attempt.payment.order for attempt in waiting}
+    ]
+    return found

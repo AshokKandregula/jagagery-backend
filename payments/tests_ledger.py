@@ -8,10 +8,11 @@ from django.utils import timezone
 from razorpay.errors import BadRequestError, ServerError
 
 from accounts.models import AuthToken, Customer
-from orders.models import Order
+from orders.models import Coupon, Order
 
+from .ledger import _attach_razorpay_order
 from .models import Payment, PaymentAttempt
-from .testing import KEY_ID, RazorpayTestCase, sign
+from .testing import KEY_ID, KEY_SECRET, RazorpayTestCase, sign
 
 
 class StartOnlinePaymentTests(RazorpayTestCase):
@@ -78,6 +79,56 @@ class StartOnlinePaymentTests(RazorpayTestCase):
         self.assertEqual(self.start(order).status_code, 400)
         self.assertFalse(self.razorpay.orders)
 
+    def test_closing_the_window_without_trying_leaves_the_same_payment_open(self):
+        order = self.place_order()
+        first = self.start(order)
+        second = self.start(order)
+        self.assertEqual((first.status_code, second.status_code), (201, 200))
+        self.assertEqual(second.data['checkout'], first.data['checkout'])
+        self.assertEqual(len(self.razorpay.orders), 1)
+
+    def test_a_retry_is_refused_once_the_order_was_released(self):
+        order = self.place_order()
+        self.start(order)
+        Order.objects.filter(pk=order.pk).update(
+            status=Order.Status.CANCELLED, payment_due_at=None,
+        )
+        Payment.objects.update(status=Payment.Status.FAILED)
+        response = self.start(order)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('no longer be paid', response.data['detail'])
+        self.assertEqual(Payment.objects.get().status, Payment.Status.FAILED)
+
+    def test_the_first_razorpay_order_is_kept_when_two_starts_race(self):
+        order = self.place_order()
+        _attach_razorpay_order(order, 'order_first')
+        second = _attach_razorpay_order(order, 'order_second')
+        self.assertEqual(second.razorpay_order_id, 'order_first')
+
+    def test_the_customer_gets_45_minutes_to_start_paying(self):
+        before = timezone.now()
+        due_at = self.place_order().payment_due_at
+        self.assertGreaterEqual(due_at, before + timedelta(minutes=45))
+        self.assertLessEqual(due_at, timezone.now() + timedelta(minutes=45))
+
+    def test_an_order_a_coupon_made_free_needs_no_razorpay(self):
+        Coupon.objects.create(code='ALLFREE', percent_off=100)
+        order = self.place_order(quantity=5, coupon='ALLFREE')
+        self.assertEqual((order.total, order.payment_due_at), (Decimal('0.00'), None))
+        self.assertEqual(self.start(order).data['status'], 'PAID')
+        self.assertFalse(self.razorpay.orders)
+
+    def test_a_payment_left_by_the_old_mock_can_be_paid_for_real(self):
+        order = self.place_order()
+        Payment.objects.create(
+            order=order, provider=Payment.Provider.RAZORPAY, amount=order.total,
+            provider_ref='mock_1234',
+        )
+        response = self.start(order)
+        self.assertEqual(response.data['checkout']['razorpay_order_id'], 'order_1')
+        self.razorpay.pay('order_1')
+        self.assertEqual(self.confirm(response.data['id']).data['status'], 'PAID')
+
     def test_when_razorpay_cannot_be_reached_nothing_is_recorded_and_it_can_be_retried(self):
         order = self.place_order()
         for error in (ServerError('down'), ConnectionError('down'), BadRequestError('bad key')):
@@ -127,7 +178,7 @@ class ConfirmOnlinePaymentTests(RazorpayTestCase):
         self.assertNotPaid()
 
     def test_a_signature_for_another_orders_payment_is_refused(self):
-        response = self.confirm(self.payment.id, signature=sign(b'order_9|pay_1', 'test-key-secret'))
+        response = self.confirm(self.payment.id, signature=sign(b'order_9|pay_1', KEY_SECRET))
         self.assertEqual(response.status_code, 400)
         self.assertNotPaid()
 
@@ -144,13 +195,16 @@ class ConfirmOnlinePaymentTests(RazorpayTestCase):
 
     def test_a_wrong_currency_does_not_pay_the_order(self):
         self.razorpay.pay('order_1', currency='USD')
-        self.confirm(self.payment.id)
+        self.assertEqual(self.confirm(self.payment.id).status_code, 200)
         self.assertNotPaid()
 
     def test_an_authorised_payment_waits_for_the_money(self):
         self.razorpay.pay('order_1', status='authorized', captured=False)
         self.assertEqual(self.confirm(self.payment.id).data['status'], 'PENDING')
         self.assertNotPaid()
+        self.razorpay.pay('order_1')
+        self.assertEqual(self.confirm(self.payment.id).data['status'], 'PAID')
+        self.assertEqual(PaymentAttempt.objects.get().status, 'CAPTURED')
 
     def test_when_razorpay_cannot_be_asked_the_payment_stays_open(self):
         self.razorpay.pay('order_1')
@@ -210,9 +264,7 @@ class CashOnDeliveryTests(RazorpayTestCase):
 class NoKeysTests(RazorpayTestCase):
     def setUp(self):
         super().setUp()
-        no_keys = override_settings(RAZORPAY_KEY_ID='', RAZORPAY_KEY_SECRET='')
-        no_keys.enable()
-        self.addCleanup(no_keys.disable)
+        self.enterContext(override_settings(RAZORPAY_KEY_ID='', RAZORPAY_KEY_SECRET=''))
 
     def test_online_payment_says_it_is_not_available_and_records_nothing(self):
         order = self.place_order()
@@ -223,6 +275,13 @@ class NoKeysTests(RazorpayTestCase):
 
     def test_cash_on_delivery_still_works(self):
         self.assertEqual(self.start(self.place_order(method='COD')).status_code, 201)
+
+    def test_one_missing_key_is_as_good_as_none(self):
+        for one in ({'RAZORPAY_KEY_ID': 'a'}, {'RAZORPAY_KEY_SECRET': 'b'}):
+            with override_settings(**one):
+                self.assertFalse(
+                    self.client.get('/api/payments/options/').data['is_online_available'],
+                )
 
     def test_the_options_say_whether_online_payment_is_available(self):
         self.client.credentials()

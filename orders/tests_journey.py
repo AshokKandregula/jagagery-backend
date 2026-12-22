@@ -20,21 +20,22 @@ from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.test import APITestCase
 
 from accounts.models import OtpCode
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
 from compliance.models import LabReport
-from payments.testing import RazorpayTestCase
+from payments.testing import KEY_SECRET, sign, use_fake_razorpay
 
 User = get_user_model()
 
 
 @override_settings(OTP_ACCEPT_ANY_CODE=False)   # the real code check, whatever DEBUG is locally
-class OrderJourneyTests(RazorpayTestCase):
+class OrderJourneyTests(APITestCase):
     phone = '+919845011111'
 
     def setUp(self):
-        super().setUp()
+        self.razorpay = use_fake_razorpay(self)
         # The starting catalogue: one published product with stock in a cleared lot.
         today = timezone.localdate()
         self.product = Product.objects.create(name='Jaggery Block', is_published=True)
@@ -135,8 +136,11 @@ class OrderJourneyTests(RazorpayTestCase):
         res = self.client.post('/api/payments/', {'order': order['id']}, format='json')
         self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
         self.assertEqual(Decimal(res.data['amount']), Decimal('452.20'))   # no COD fee
-        self.razorpay.pay(res.data['checkout']['razorpay_order_id'])
-        res = self.confirm(res.data['id'])
+        self.razorpay.pay(res.data['checkout']['razorpay_order_id'], 'pay_1')
+        res = self.client.post(f'/api/payments/{res.data["id"]}/confirm/', {
+            'razorpay_payment_id': 'pay_1',
+            'razorpay_signature': sign(b'order_1|pay_1', KEY_SECRET),
+        }, format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
         self.assertEqual(res.data['status'], 'PAID')
 

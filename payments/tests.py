@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from rest_framework import status
 
-from accounts.models import AuthToken, Customer
+from accounts.models import Customer
 from orders.models import Order
 
 from .models import COD_HANDLING_FEE
@@ -13,12 +13,6 @@ from .testing import RazorpayTestCase
 
 class PaymentTests(RazorpayTestCase):
     url = '/api/payments/'
-
-    def setUp(self):
-        super().setUp()
-        self.customer = Customer.objects.create(phone='+919845022319')
-        self.token = AuthToken.objects.create(key='p' * 40, customer=self.customer)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token.key}')
 
     def _make_order(self, method=Order.PaymentMethod.UPI, total='409.00'):
         return Order.objects.create(
@@ -58,6 +52,7 @@ class PaymentTests(RazorpayTestCase):
         self.razorpay.pay('order_1')
         self.confirm(payment_id)
         second = self.start(order)
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
         self.assertEqual(second.data['id'], payment_id)
         self.assertEqual(second.data['status'], 'PAID')
         self.assertIsNone(second.data['checkout'])
@@ -65,7 +60,7 @@ class PaymentTests(RazorpayTestCase):
 
     def test_cannot_start_cash_on_delivery_twice_for_same_order(self):
         order = self._make_order(method=Order.PaymentMethod.COD)
-        self.start(order)
+        self.assertEqual(self.start(order).status_code, status.HTTP_201_CREATED)
         self.assertEqual(self.start(order).status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_cannot_pay_for_someone_elses_order(self):

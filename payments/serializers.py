@@ -4,8 +4,9 @@ from django.conf import settings
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from .models import Payment
+from .models import Payment, RazorpayEvent
 from .paise import to_paise
+from .webhooks import DUPLICATE
 
 
 class RazorpayCheckoutSerializer(serializers.Serializer):
@@ -71,4 +72,4 @@ class PaymentErrorSerializer(serializers.Serializer):
 class RazorpayEventOutcomeSerializer(serializers.Serializer):
     """What was done with a webhook delivery."""
 
-    outcome = serializers.ChoiceField(choices=['PROCESSED', 'IGNORED', 'DUPLICATE'])
+    outcome = serializers.ChoiceField(choices=[*RazorpayEvent.Outcome.values, DUPLICATE])

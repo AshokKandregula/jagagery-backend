@@ -18,6 +18,7 @@ from .models import (
     OrderItem,
     WholesaleQuote,
 )
+from .stock import lock_stock
 from .tax import allocate_discount, line_tax
 
 
@@ -72,6 +73,7 @@ class OrderCreateSerializer(serializers.Serializer):
         address = validated_data['address']
 
         # 1) Price every line from the DATABASE (never the client's numbers).
+        lock_stock({line['variant'].pk for line in validated_data['items']})
         subtotal = Decimal('0.00')
         computed_lines = []
         for line in validated_data['items']:
@@ -131,8 +133,9 @@ class OrderCreateSerializer(serializers.Serializer):
 
         total = (subtotal - discount + shipping + tax).quantize(Decimal('0.01'))
 
-        # 5) Persist the order + its frozen line items. An online order waits for its payment.
-        pays_online = validated_data['payment_method'] != Order.PaymentMethod.COD
+        # 5) Persist the order + its frozen line items. An online order waits for its payment,
+        #    unless a coupon left nothing to pay.
+        pays_online = validated_data['payment_method'] != Order.PaymentMethod.COD and total > 0
         order = Order.objects.create(
             customer=customer,
             payment_method=validated_data['payment_method'],

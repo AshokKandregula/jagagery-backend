@@ -10,7 +10,9 @@ from razorpay.errors import ServerError
 from catalog.models import InventoryItem
 from orders.models import Order
 
-from .models import Payment
+from .attention import payments_needing_attention
+from .models import Payment, PaymentRefund
+from .refunds import refund_order
 from .testing import RazorpayTestCase
 
 
@@ -76,14 +78,43 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.start(self.order)
         self.razorpay.pay('order_1', status='authorized', captured=False)
         self.let_time_pass(60)
-        self.assertIn(f'{self.order.code}: authorised', self.run_command())
+        output = self.run_command()
+        self.assertIn(f'{self.order.code} has a payment that was authorised', output)
+        self.assertNotIn('run reconcile_payments', output)
         self.assertEqual(self.state(), ('PENDING', 8))
 
-    def test_cash_on_delivery_and_paid_orders_are_left_alone(self):
-        self.order = self.place_order(method='COD')
+    def test_one_order_that_cannot_be_checked_does_not_stop_the_others(self):
         self.start(self.order)
-        self.run_command()
-        self.assertEqual(self.state()[0], 'PENDING')
+        other = self.place_order()
+        Order.objects.update(payment_due_at=timezone.now() - timedelta(hours=2))
+        self.razorpay.error = ServerError('down')
+        with self.assertRaisesMessage(CommandError, f'asked about: {self.order.code}.'):
+            self.run_command()
+        other.refresh_from_db()
+        self.assertEqual(other.status, 'CANCELLED')
+
+    def test_an_unpaid_order_nobody_releases_is_reported(self):
+        self.start(self.order)
+        self.let_time_pass(61)
+        self.assertEqual(
+            [problem for _, problem in payments_needing_attention()],
+            ['is unpaid, past its time and still holds stock: run reconcile_payments'],
+        )
+
+    def test_cash_on_delivery_and_paid_orders_are_left_alone(self):
+        self.order.delete()
+        cash = self.place_order(method='COD')
+        self.start(cash)
+        paid = self.place_paid_order()
+        Order.objects.update(created_at=timezone.now() - timedelta(hours=5))
+        self.stock.refresh_from_db()
+        before = self.stock.quantity
+        self.assertEqual(self.run_command(), '')
+        for order in (cash, paid):
+            order.refresh_from_db()
+            self.assertEqual(order.status, 'PENDING')
+        self.stock.refresh_from_db()
+        self.assertEqual(self.stock.quantity, before)
 
     def test_stock_returns_even_if_its_row_was_deleted(self):
         InventoryItem.objects.all().delete()
@@ -97,5 +128,24 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.run_command()
         self.razorpay.pay('order_1')
         output = self.run_command()
-        self.assertIn(f'{self.order.code}: refund due, 427.00 rupees', output)
+        self.assertIn(f'{self.order.code} needs a refund of ₹427.00', output)
         self.assertEqual(self.state(), ('CANCELLED', 10))
+
+    def test_refunds_are_followed_without_a_webhook(self):
+        paid = self.place_paid_order()
+        refund_order(paid, key='refund-key-1', amount=None, reason='', requested_by=None)
+        self.razorpay.finish_refund('refund-key-1')
+        self.run_command()
+        self.assertEqual(PaymentRefund.objects.get().status, 'PROCESSED')
+
+    def test_a_refund_made_at_razorpay_is_found_without_a_webhook(self):
+        self.start(self.order)
+        self.razorpay.pay('order_1')
+        self.razorpay.refunds['x'] = {
+            'id': 'rfnd_1', 'payment_id': 'pay_1', 'amount': 42700, 'status': 'pending',
+        }
+        self.razorpay.finish_refund('x')
+        self.assertNotIn('needs a refund', self.run_command())
+        self.order.refresh_from_db()
+        self.assertIsNotNone(self.order.payment_due_at)
+        self.assertEqual(PaymentRefund.objects.get().amount_paise, 42700)

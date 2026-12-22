@@ -29,10 +29,9 @@ from catalog.serializers import ProductSerializer
 from compliance.models import LabReport, LotOrigin, ProductionStep
 from orders.models import Coupon, Order, WholesaleQuote
 from orders.serializers import OrderReadSerializer
+from payments.attention import payments_needing_attention
 from payments.gateway import GatewayError
 from payments.ledger import PaymentRefused
-from payments.models import Payment
-from payments.paise import from_paise
 from payments.refunds import refund_order
 
 from .authentication import StaffTokenAuthentication
@@ -286,8 +285,8 @@ class StaffOrderViewSet(mixins.ListModelMixin,
             )
         except PaymentRefused as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except GatewayError:
-            logger.exception('Order %s: no answer to a refund', order.code)
+        except GatewayError as exc:
+            logger.error('Order %s: no answer to a refund. %s', order.code, exc)
             return Response(
                 {'detail': 'Razorpay did not answer. Send the same request_key again.'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -682,12 +681,11 @@ class StaffDashboardView(StaffAuthMixin, APIView):
             }
             for row in low_stock[:5]
         ]
-        for payment in Payment.objects.refund_due().select_related('order'):
+        for order, problem in payments_needing_attention():
             alerts.append({
-                'kind': 'REFUND_DUE',
-                'message': f'{payment.order.code} needs a refund of '
-                           f'₹{from_paise(payment.owed_paise)}',
-                'resource_id': payment.order_id,
+                'kind': 'PAYMENT',
+                'message': f'{order.code} {problem}',
+                'resource_id': order.id,
             })
         if pending_labs:
             alerts.append({
