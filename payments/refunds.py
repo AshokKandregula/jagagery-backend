@@ -6,9 +6,12 @@ continues the same refund.
 """
 
 import logging
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
 
 from orders.models import Order
 
@@ -19,6 +22,9 @@ from .paise import from_paise, to_paise
 
 logger = logging.getLogger(__name__)
 
+# Razorpay lists a refund at once. One it still does not know after this was never made.
+LOST_AFTER = timedelta(days=1)
+
 
 def refund_order(
     order: Order, *, key: str, amount: Decimal | None, reason: str, requested_by,
@@ -26,14 +32,14 @@ def refund_order(
     """Refund part of an order, or all that is left. Returns the refund and whether it is new."""
     refund, is_new = _reserve(order, key, amount, reason, requested_by)
     if refund.status == PaymentRefund.Status.REQUESTED:
-        _send(refund)
+        _send(refund, is_new)
         refund.refresh_from_db()
     if refund.status == PaymentRefund.Status.FAILED:
         raise PaymentRefused('Razorpay did not make this refund. Try again with a new request key.')
     return refund, is_new
 
 
-def _send(refund):
+def _send(refund, is_new):
     try:
         result = gateway.refund(
             razorpay_payment_id=refund.attempt.razorpay_payment_id,
@@ -43,11 +49,26 @@ def _send(refund):
         logger.error('Refund %s: %s', refund.pk, exc)
         # An earlier try whose answer was lost may have worked: only Razorpay's list can tell.
         ask_razorpay_about_refunds(refund.attempt)
-        PaymentRefund.objects.filter(
-            pk=refund.pk, status=PaymentRefund.Status.REQUESTED,
-        ).update(status=PaymentRefund.Status.FAILED)
+        refund.refresh_from_db()
+        if refund.status == PaymentRefund.Status.REQUESTED:
+            if not is_new:
+                # The first try may still be under way, so its amount stays reserved.
+                raise gateway.GatewayUnavailable('An earlier try is not settled') from exc
+            _give_up(PaymentRefund.objects.filter(pk=refund.pk))
     else:
         record_refund(result)
+
+
+def _give_up(refunds):
+    refunds.filter(status=PaymentRefund.Status.REQUESTED).update(
+        status=PaymentRefund.Status.FAILED, updated_at=timezone.now(),
+    )
+
+
+def follow_up_refunds(attempt: PaymentAttempt) -> None:
+    """Learn how this payment's open refunds ended, and close those Razorpay never made."""
+    ask_razorpay_about_refunds(attempt)
+    _give_up(attempt.refunds.filter(created_at__lt=timezone.now() - LOST_AFTER))
 
 
 @transaction.atomic
@@ -77,5 +98,5 @@ def _reserve(order, key, amount, reason, requested_by):
 def _attempt_to_refund(order):
     """Money we should not keep goes back first; then the payment that paid the order."""
     of_order = PaymentAttempt.objects.filter(payment__order=order)
-    captured = of_order.filter(status=PaymentAttempt.Status.CAPTURED)
-    return of_order.to_give_back().first() or captured.first()
+    that_paid = of_order.filter(razorpay_payment_id=F('payment__provider_ref'))
+    return of_order.to_give_back().first() or that_paid.first()

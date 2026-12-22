@@ -41,10 +41,6 @@ NOT_AVAILABLE = (
 )
 NO_ANSWER = 'The payment service did not answer. Your order is safe; try again in a minute.'
 
-NOT_ACCEPTED = (
-    'Online payment did not work for this order. You can place it again with cash on delivery.'
-)
-
 
 def _detail(message, code):
     return Response(PaymentErrorSerializer({'detail': message}).data, status=code)
@@ -104,15 +100,12 @@ class PaymentViewSet(viewsets.GenericViewSet):
                 handling_fee=COD_HANDLING_FEE, amount=order.total + COD_HANDLING_FEE,
             )
         else:
-            if not gateway.is_configured():
+            if order.total > 0 and not gateway.is_configured():
                 return _detail(NOT_AVAILABLE, status.HTTP_503_SERVICE_UNAVAILABLE)
             try:
                 payment = start_online_payment(order)
             except PaymentRefused as exc:
                 return _detail(str(exc), status.HTTP_400_BAD_REQUEST)
-            except gateway.GatewayRejected as exc:
-                logger.error('Order %s: online payment did not start. %s', order.code, exc)
-                return _detail(NOT_ACCEPTED, status.HTTP_503_SERVICE_UNAVAILABLE)
             except gateway.GatewayError as exc:
                 logger.error('Order %s: online payment did not start. %s', order.code, exc)
                 return _detail(NO_ANSWER, status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -178,6 +171,7 @@ class RazorpayWebhookView(APIView):
             return _detail('Invalid signature.', status.HTTP_400_BAD_REQUEST)
         event_id = request.headers.get('X-Razorpay-Event-Id', '')
         if not event_id:
+            logger.warning('Refused a Razorpay event: it has no X-Razorpay-Event-Id header')
             return _detail('Missing event id.', status.HTTP_400_BAD_REQUEST)
         try:
             outcome = handle_event(event_id, json.loads(request.body))

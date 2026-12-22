@@ -59,6 +59,9 @@ class WebhookTests(RazorpayTestCase):
     def test_an_authorised_payment_holds_the_order_and_closes_the_window(self):
         held = self.razorpay.pay('order_1', status='authorized', captured=False)
         self.deliver('payment.authorized', {'payment': held})
+        failed = self.razorpay.pay('order_1', 'pay_0', status='failed', captured=False)
+        self.deliver('payment.failed', {'payment': failed}, event_id='evt_2')
+        self.assertEqual(self.status(), 'PENDING')
         self.assertIsNone(self.start(self.order).data['checkout'])
         Order.objects.update(payment_due_at=timezone.now() - timedelta(hours=2))
         self.assertFalse(release_unpaid_order(self.order.pk))

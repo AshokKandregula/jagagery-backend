@@ -11,6 +11,7 @@ from catalog.models import InventoryItem
 from orders.models import Order
 
 from .attention import payments_needing_attention
+from .gateway import GatewayUnavailable
 from .models import Payment, PaymentRefund
 from .refunds import refund_order
 from .testing import RazorpayTestCase
@@ -80,7 +81,7 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.let_time_pass(60)
         output = self.run_command()
         self.assertIn(f'{self.order.code} has a payment that was authorised', output)
-        self.assertNotIn('run reconcile_payments', output)
+        self.assertNotIn('is unpaid', output)
         self.assertEqual(self.state(), ('PENDING', 8))
 
     def test_one_order_that_cannot_be_checked_does_not_stop_the_others(self):
@@ -98,7 +99,8 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.let_time_pass(61)
         self.assertEqual(
             [problem for _, problem in payments_needing_attention()],
-            ['is unpaid, past its time and still holds stock: run reconcile_payments'],
+            ['is unpaid, past its time and still holds stock: reconcile_payments is not '
+             'running, or its log says why it cannot'],
         )
 
     def test_cash_on_delivery_and_paid_orders_are_left_alone(self):
@@ -149,3 +151,23 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.order.refresh_from_db()
         self.assertIsNotNone(self.order.payment_due_at)
         self.assertEqual(PaymentRefund.objects.get().amount_paise, 42700)
+
+    def test_a_second_payment_just_after_the_first_is_found_without_a_webhook(self):
+        paid = self.place_paid_order()
+        self.assertNotIn(paid.code, self.run_command())
+        self.razorpay.pay('order_1', 'pay_2')
+        self.assertIn(f'{paid.code} needs a refund of ₹427.00', self.run_command())
+
+    def test_a_refund_razorpay_never_made_is_closed_after_a_day(self):
+        paid = self.place_paid_order()
+        self.razorpay.error = ServerError('timeout')
+        with self.assertRaises(GatewayUnavailable):
+            refund_order(paid, key='refund-key-1', amount=None, reason='', requested_by=None)
+        with self.assertRaisesMessage(CommandError, paid.code):
+            self.run_command()
+        self.razorpay.error = None
+        self.run_command()
+        self.assertEqual(PaymentRefund.objects.get().status, 'REQUESTED')
+        PaymentRefund.objects.update(created_at=timezone.now() - timedelta(hours=25))
+        self.assertIn('has a refund of ₹427.00 that failed', self.run_command())
+        self.assertEqual(PaymentRefund.objects.get().status, 'FAILED')

@@ -88,12 +88,42 @@ class StaffRefundTests(RazorpayTestCase):
         self.assertEqual(PaymentRefund.objects.get().status, 'PENDING')
         self.assertEqual(self.refund('refund-key-2', amount='400.00').status_code, 400)
 
+    def test_a_refused_repeat_keeps_the_amount_reserved_while_the_first_try_may_be_under_way(self):
+        self.razorpay.error = ServerError('timeout')
+        self.refund(amount='400.00')
+        self.razorpay.error = None
+        with self.razorpay_refuses('Another request is in progress'):
+            self.assertEqual(self.refund(amount='400.00').status_code, 503)
+        self.assertEqual(self.refund('refund-key-2', amount='400.00').status_code, 400)
+        self.assertEqual(self.refund(amount='400.00').status_code, 200)
+
+    def test_an_order_can_be_refunded_after_an_extra_payment_was_given_back(self):
+        # The extra payment is the older one: its bank was slow to collect the money.
+        self.sign_in()
+        self.order = self.place_order()
+        payment_id = self.start(self.order).data['id']
+        slow = self.razorpay.pay('order_2', 'pay_slow', status='failed', captured=False)
+        self.deliver('payment.failed', {'payment': slow}, 'evt_1')
+        self.razorpay.pay('order_2', 'pay_good')
+        self.confirm(payment_id, 'pay_good', order_id='order_2')
+        self.deliver('payment.captured', {
+            'payment': self.razorpay.pay('order_2', 'pay_slow'),
+        }, 'evt_2')
+        self.sign_in(self.staff_token)
+        for key, payment in (('refund-key-1', 'pay_slow'), ('refund-key-2', 'pay_good')):
+            self.assertEqual(self.refund(key).status_code, 201)
+            self.assertEqual(self.razorpay.refunds[key]['payment_id'], payment)
+        self.assertEqual(self.refund('refund-key-3').status_code, 400)
+
     def test_a_failed_refund_can_be_made_again_and_is_shown(self):
         self.refund()
         self.finish('refund-key-1', 'failed')
-        self.assertEqual(self.alerts(), [f'{self.order.code} has a refund of ₹427.00 that failed'])
+        self.assertEqual(self.alerts(), [
+            f'{self.order.code} has a refund of ₹427.00 that failed: make it again',
+        ])
         self.assertEqual(self.refund().status_code, 400)
         self.assertEqual(self.refund('refund-key-2').status_code, 201)
+        self.assertEqual(self.alerts(), [])
 
     def test_a_finished_refund_is_not_reopened_by_an_older_event(self):
         self.refund()

@@ -115,8 +115,18 @@ class StartOnlinePaymentTests(RazorpayTestCase):
         Coupon.objects.create(code='ALLFREE', percent_off=100)
         order = self.place_order(quantity=5, coupon='ALLFREE')
         self.assertEqual((order.total, order.payment_due_at), (Decimal('0.00'), None))
-        self.assertEqual(self.start(order).data['status'], 'PAID')
+        with override_settings(RAZORPAY_KEY_ID=''):
+            self.assertEqual(self.start(order).data['status'], 'PAID')
         self.assertFalse(self.razorpay.orders)
+
+    def test_a_refused_check_never_tells_a_customer_who_may_have_paid_to_order_again(self):
+        order = self.place_order()
+        self.start(order)
+        self.razorpay.pay('order_1')
+        self.razorpay.error = BadRequestError('Too many requests')
+        response = self.start(order)
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('Your order is safe', response.data['detail'])
 
     def test_a_payment_left_by_the_old_mock_can_be_paid_for_real(self):
         order = self.place_order()
@@ -131,9 +141,12 @@ class StartOnlinePaymentTests(RazorpayTestCase):
 
     def test_when_razorpay_cannot_be_reached_nothing_is_recorded_and_it_can_be_retried(self):
         order = self.place_order()
-        for error in (ServerError('down'), ConnectionError('down'), BadRequestError('bad key')):
+        for error, code in (
+            (ServerError('down'), 503), (ConnectionError('down'), 503),
+            (BadRequestError('bad key'), 400),
+        ):
             self.razorpay.error = error
-            self.assertEqual(self.start(order).status_code, 503)
+            self.assertEqual(self.start(order).status_code, code)
         self.assertFalse(Payment.objects.exists())
         self.razorpay.error = None
         self.assertEqual(self.start(order).status_code, 201)
@@ -218,6 +231,15 @@ class ConfirmOnlinePaymentTests(RazorpayTestCase):
         second = self.confirm(self.payment.id)
         self.assertEqual(second.data['paid_at'], first.data['paid_at'])
         self.assertEqual(PaymentAttempt.objects.count(), 1)
+
+    def test_proof_of_a_second_payment_is_recorded_so_it_can_be_given_back(self):
+        self.razorpay.pay('order_1')
+        self.confirm(self.payment.id)
+        self.razorpay.pay('order_1', 'pay_2')
+        self.assertEqual(self.confirm(self.payment.id, 'pay_2').data['provider_ref'], 'pay_1')
+        self.assertEqual(
+            PaymentAttempt.objects.to_give_back().get().razorpay_payment_id, 'pay_2',
+        )
 
     def test_someone_elses_payment_is_not_found(self):
         self.razorpay.pay('order_1')

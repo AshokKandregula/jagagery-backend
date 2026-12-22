@@ -60,7 +60,7 @@ class GatewayPayment:
                 error_code=entity.get('error_code') or '',
             )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
-            raise MalformedEntity('Not a Razorpay payment.') from exc
+            raise MalformedEntity(f'Not a Razorpay payment: {exc!r}') from exc
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,7 @@ class GatewayRefund:
                 receipt=entity.get('receipt') or '',
             )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
-            raise MalformedEntity('Not a Razorpay refund.') from exc
+            raise MalformedEntity(f'Not a Razorpay refund: {exc!r}') from exc
 
 
 def _attempt_status(razorpay_status: str) -> PaymentAttempt.Status:
@@ -115,8 +115,11 @@ def _call(method, *args, **options):
         return method(*args, timeout=TIMEOUT_SECONDS, **options)
     except errors.BadRequestError as exc:
         raise GatewayRejected(f'Razorpay refused: {exc}') from exc
-    # OSError: every network error of the SDK's HTTP library is one.
-    except (errors.GatewayError, errors.ServerError, OSError) as exc:
+    except (errors.GatewayError, errors.ServerError) as exc:
+        raise GatewayUnavailable(f'Razorpay is in trouble: {exc}') from exc
+    # Every network error of the SDK's HTTP library is an OSError. Its text holds the
+    # address with a payment reference, so only its name is kept.
+    except OSError as exc:
         raise GatewayUnavailable(f'Razorpay did not answer: {type(exc).__name__}') from exc
 
 

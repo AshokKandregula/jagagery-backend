@@ -51,11 +51,18 @@ def start_online_payment(order: Order) -> Payment:
         _refuse_unless_payable(order)
         if order.total == 0:
             return _settle_free_order(order)
-        razorpay_order_id = gateway.create_order(
-            amount_paise=to_paise(order.total),
-            currency=settings.RAZORPAY_CURRENCY,
-            receipt=order.code,
-        )
+        try:
+            razorpay_order_id = gateway.create_order(
+                amount_paise=to_paise(order.total),
+                currency=settings.RAZORPAY_CURRENCY,
+                receipt=order.code,
+            )
+        except gateway.GatewayRejected as exc:
+            logger.error('Order %s: no Razorpay order. %s', order.code, exc)
+            raise PaymentRefused(
+                'Online payment did not work for this order. '
+                'You can place it again with cash on delivery.',
+            ) from exc
         return _attach_razorpay_order(order, razorpay_order_id)
     _refuse_unless_payable(payment.order)
     Payment.objects.filter(pk=payment.pk, status=Payment.Status.FAILED).update(
@@ -97,7 +104,8 @@ def _attach_razorpay_order(order, razorpay_order_id):
 
 def confirm_payment(payment: Payment, *, razorpay_payment_id: str, signature: str) -> Payment:
     """Check the checkout window's proof, then ask Razorpay what really happened."""
-    if payment.status == Payment.Status.PAID:
+    # Proof of another payment is still recorded: money paid twice must be given back.
+    if payment.status == Payment.Status.PAID and payment.provider_ref == razorpay_payment_id:
         return payment
     is_signed = payment.razorpay_order_id is not None and checkout_signature_ok(
         razorpay_order_id=payment.razorpay_order_id,
@@ -166,7 +174,7 @@ def _apply(payment, attempt, *, is_refunded):
             _mark_paid(payment, attempt)
         else:
             logger.error('Order %s: captured money does not match the order', payment.order.code)
-    elif attempt.status == PaymentAttempt.Status.FAILED:
+    elif attempt.status == PaymentAttempt.Status.FAILED and not payment.has_authorized_attempt:
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=['status'])
 

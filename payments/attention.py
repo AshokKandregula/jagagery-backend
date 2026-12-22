@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from orders.models import Order
@@ -11,7 +12,6 @@ from .paise import from_paise
 
 # reconcile_payments releases an unpaid order within minutes. Later than this, it is not running.
 OVERDUE = timedelta(hours=1)
-FAILED_REFUND_SHOWN_FOR = timedelta(days=7)
 
 
 def payments_needing_attention() -> list[tuple[Order, str]]:
@@ -22,6 +22,9 @@ def payments_needing_attention() -> list[tuple[Order, str]]:
         for attempt in PaymentAttempt.objects.to_give_back().select_related('payment__order')
     ]
     refunds = PaymentRefund.objects.select_related('attempt__payment__order')
+    made_again = PaymentRefund.objects.not_failed().filter(
+        attempt=OuterRef('attempt'), created_at__gt=OuterRef('created_at'),
+    )
     found += [
         (refund.attempt.payment.order,
          f'has a refund of ₹{refund.amount} that Razorpay has not confirmed: '
@@ -29,9 +32,9 @@ def payments_needing_attention() -> list[tuple[Order, str]]:
         for refund in refunds.filter(status=PaymentRefund.Status.REQUESTED)
     ]
     found += [
-        (refund.attempt.payment.order, f'has a refund of ₹{refund.amount} that failed')
+        (refund.attempt.payment.order, f'has a refund of ₹{refund.amount} that failed: make it again')
         for refund in refunds.filter(
-            status=PaymentRefund.Status.FAILED, updated_at__gte=now - FAILED_REFUND_SHOWN_FOR,
+            ~Exists(made_again), status=PaymentRefund.Status.FAILED,
         )
     ]
     waiting = PaymentAttempt.objects.filter(
@@ -43,7 +46,8 @@ def payments_needing_attention() -> list[tuple[Order, str]]:
         for attempt in waiting
     ]
     found += [
-        (order, 'is unpaid, past its time and still holds stock: run reconcile_payments')
+        (order, 'is unpaid, past its time and still holds stock: '
+                'reconcile_payments is not running, or its log says why it cannot')
         for order in Order.objects.filter(payment_due_at__lt=now - OVERDUE)
         if order not in {attempt.payment.order for attempt in waiting}
     ]
