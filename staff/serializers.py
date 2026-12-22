@@ -22,6 +22,7 @@ from catalog.models import (
 )
 from compliance.models import LabReport, LotOrigin, ProductionStep
 from orders.models import Coupon, Order, WholesaleQuote
+from payments.models import PaymentRefund
 from orders.serializers import WholesaleQuoteSerializer
 
 
@@ -134,6 +135,36 @@ class StaffOrderStatusSerializer(serializers.Serializer):
     """
 
     status = serializers.ChoiceField(choices=Order.Status.choices)
+
+
+class StaffRefundCreateSerializer(serializers.Serializer):
+    """Ask for a refund. Leave `amount` out to refund everything that is left."""
+
+    request_key = serializers.RegexField(
+        r'^[A-Za-z0-9_-]+$', min_length=10, max_length=40,
+        help_text='Your own unique key for this refund. Repeating it never refunds twice.',
+    )
+    amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False,
+        help_text='Rupees.',
+    )
+    reason = serializers.CharField(
+        max_length=200, required=False, allow_blank=True, default='',
+    )
+
+
+class StaffRefundSerializer(serializers.ModelSerializer):
+    """One refund of an online payment."""
+
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = PaymentRefund
+        fields = [
+            'id', 'amount', 'status', 'status_display', 'reason',
+            'razorpay_refund_id', 'created_at',
+        ]
 
 
 class StaffProductVariantCreateSerializer(serializers.ModelSerializer):

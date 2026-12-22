@@ -368,33 +368,60 @@ paths:
   /api/payments/:
     post:
       operationId: api_payments_create
+      description: 'Start paying for an order. Call it again to retry: 200 with the
+        same payment.'
       tags:
       - api
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Payment'
+              $ref: '#/components/schemas/PaymentCreate'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/Payment'
+              $ref: '#/components/schemas/PaymentCreate'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/Payment'
+              $ref: '#/components/schemas/PaymentCreate'
         required: true
       security:
       - TokenAuth: []
       responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
         '201':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Payment'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
   /api/payments/{id}/confirm/:
     post:
       operationId: api_payments_confirm_create
-      description: Simulate the gateway telling us the payment succeeded.
+      description: Hand in the proof of an online payment. PENDING means the bank
+        is not done yet.
       parameters:
       - in: path
         name: id
@@ -407,13 +434,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Payment'
+              $ref: '#/components/schemas/PaymentConfirm'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/Payment'
+              $ref: '#/components/schemas/PaymentConfirm'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/Payment'
+              $ref: '#/components/schemas/PaymentConfirm'
         required: true
       security:
       - TokenAuth: []
@@ -423,6 +450,62 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Payment'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+  /api/payments/options/:
+    get:
+      operationId: api_payments_options_retrieve
+      description: Say whether online payment works, before an order is placed.
+      tags:
+      - api
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentOptions'
+          description: ''
+  /api/payments/webhooks/razorpay/:
+    post:
+      operationId: api_payments_webhooks_razorpay_create
+      description: Handle one signed event. Any other answer than 200 makes Razorpay
+        send it again.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RazorpayEventOutcome'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
           description: ''
   /api/products/:
     get:
@@ -1423,6 +1506,72 @@ paths:
               schema:
                 $ref: '#/components/schemas/OrderRead'
           description: ''
+  /api/staff/orders/{id}/refund/:
+    post:
+      operationId: api_staff_orders_refund_create
+      description: Refund an online payment in full or in part. Repeat with the same
+        key to retry.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this order.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffRefundCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffRefundCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffRefundCreate'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRefund'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffRefund'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
   /api/staff/production-steps/:
     get:
       operationId: api_staff_production_steps_list
@@ -2329,6 +2478,10 @@ components:
           type: string
           format: date-time
           readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          nullable: true
       required:
       - created_at
       - id
@@ -2369,6 +2522,16 @@ components:
       - code
       - consent_fulfilment
       - phone
+    OutcomeEnum:
+      enum:
+      - PROCESSED
+      - IGNORED
+      - DUPLICATE
+      type: string
+      description: |-
+        * `PROCESSED` - PROCESSED
+        * `IGNORED` - IGNORED
+        * `DUPLICATE` - DUPLICATE
     PatchedAddress:
       type: object
       properties:
@@ -2462,6 +2625,10 @@ components:
           type: string
           format: date-time
           readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          nullable: true
     PatchedStaffCoupon:
       type: object
       description: A discount code (percentage OR flat amount off, with a minimum
@@ -2686,12 +2853,49 @@ components:
           type: string
           format: date-time
           nullable: true
+        checkout:
+          allOf:
+          - $ref: '#/components/schemas/RazorpayCheckout'
+          nullable: true
+          readOnly: true
+          description: Set while the customer can pay online now; otherwise null.
       required:
       - amount
+      - checkout
       - created_at
       - id
       - order
       - provider
+    PaymentConfirm:
+      type: object
+      description: The proof Razorpay's checkout window hands to the client.
+      properties:
+        razorpay_payment_id:
+          type: string
+          maxLength: 40
+        razorpay_signature:
+          type: string
+          maxLength: 128
+      required:
+      - razorpay_payment_id
+      - razorpay_signature
+    PaymentCreate:
+      type: object
+      description: 'Body to start paying for an order: which order (COD flag comes
+        from the order).'
+      properties:
+        order:
+          type: integer
+      required:
+      - order
+    PaymentError:
+      type: object
+      description: Why a payment request was refused, fit to show to the customer.
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
     PaymentMethodEnum:
       enum:
       - UPI
@@ -2704,6 +2908,14 @@ components:
         * `CARD` - Card
         * `NETBANKING` - Net banking
         * `COD` - Cash on delivery
+    PaymentOptions:
+      type: object
+      description: Which ways to pay work right now. Cash on delivery always does.
+      properties:
+        is_online_available:
+          type: boolean
+      required:
+      - is_online_available
     PaymentStatusEnum:
       enum:
       - PENDING
@@ -2844,6 +3056,32 @@ components:
       description: |-
         * `RAZORPAY` - Razorpay
         * `COD` - Cash on delivery
+    RazorpayCheckout:
+      type: object
+      description: What a client passes to Razorpay's checkout window. `key_id` is
+        public.
+      properties:
+        key_id:
+          type: string
+        razorpay_order_id:
+          type: string
+        amount_paise:
+          type: integer
+        currency:
+          type: string
+      required:
+      - amount_paise
+      - currency
+      - key_id
+      - razorpay_order_id
+    RazorpayEventOutcome:
+      type: object
+      description: What was done with a webhook delivery.
+      properties:
+        outcome:
+          $ref: '#/components/schemas/OutcomeEnum'
+      required:
+      - outcome
     StaffAuthResponse:
       type: object
       description: Shared success envelope returned by staff signup and sign-in.
@@ -3460,6 +3698,74 @@ components:
       - happened_on
       - id
       - label
+    StaffRefund:
+      type: object
+      description: One refund of an online payment.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/StaffRefundStatusEnum'
+        status_display:
+          type: string
+          readOnly: true
+        reason:
+          type: string
+          maxLength: 200
+        razorpay_refund_id:
+          type: string
+          nullable: true
+          maxLength: 40
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - amount
+      - created_at
+      - id
+      - status_display
+    StaffRefundCreate:
+      type: object
+      description: Ask for a refund. Leave `amount` out to refund everything that
+        is left.
+      properties:
+        request_key:
+          type: string
+          description: Your own unique key for this refund. Repeating it never refunds
+            twice.
+          maxLength: 40
+          minLength: 10
+          pattern: ^[A-Za-z0-9_-]+$
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Rupees.
+        reason:
+          type: string
+          default: ''
+          maxLength: 200
+      required:
+      - request_key
+    StaffRefundStatusEnum:
+      enum:
+      - REQUESTED
+      - PENDING
+      - PROCESSED
+      - FAILED
+      type: string
+      description: |-
+        * `REQUESTED` - Requested
+        * `PENDING` - Pending
+        * `PROCESSED` - Processed
+        * `FAILED` - Failed
     StaffSignup:
       type: object
       description: Validate and safely create the first mill-operator account.

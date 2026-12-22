@@ -3,12 +3,14 @@
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
 from catalog.models import InventoryItem, ProductVariant
 
 from .models import (
     FREE_SHIP_THRESHOLD,
+    PAYMENT_WINDOW,
     SHIPPING_FLAT,
     Address,
     Coupon,
@@ -129,7 +131,8 @@ class OrderCreateSerializer(serializers.Serializer):
 
         total = (subtotal - discount + shipping + tax).quantize(Decimal('0.01'))
 
-        # 5) Persist the order + its frozen line items.
+        # 5) Persist the order + its frozen line items. An online order waits for its payment.
+        pays_online = validated_data['payment_method'] != Order.PaymentMethod.COD
         order = Order.objects.create(
             customer=customer,
             payment_method=validated_data['payment_method'],
@@ -138,6 +141,7 @@ class OrderCreateSerializer(serializers.Serializer):
             ship_pincode=address['pincode'], ship_state=address['state'],
             subtotal=subtotal, discount=discount, shipping=shipping, tax=tax, total=total,
             coupon_code=coupon_code,
+            payment_due_at=timezone.now() + PAYMENT_WINDOW if pays_online else None,
         )
         OrderItem.objects.bulk_create([
             OrderItem(
@@ -171,7 +175,7 @@ class OrderItemReadSerializer(serializers.ModelSerializer):
 
 class OrderReadSerializer(serializers.ModelSerializer):
     items = OrderItemReadSerializer(many=True, read_only=True)
-    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    status_display = serializers.CharField(source='status_label', read_only=True)
     reserved_kg = serializers.SerializerMethodField()
 
     def get_reserved_kg(self, obj) -> str:
@@ -184,7 +188,7 @@ class OrderReadSerializer(serializers.ModelSerializer):
             'id', 'code', 'status', 'status_display', 'payment_method',
             'ship_name', 'ship_phone', 'ship_line', 'ship_city', 'ship_pincode',
             'ship_state', 'subtotal', 'discount', 'shipping', 'tax', 'total',
-            'coupon_code', 'reserved_kg', 'items', 'created_at',
+            'coupon_code', 'reserved_kg', 'items', 'created_at', 'payment_due_at',
         ]
 
 

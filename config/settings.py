@@ -110,6 +110,15 @@ DATABASES = {
     }
 }
 
+# Razorpay (online payments). Without the two keys the server still starts, cash on
+# delivery works and online payment says it is not available.
+RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '')              # public, sent to clients
+RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '')
+RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
+# The secret being replaced, kept while Razorpay may still sign with it.
+RAZORPAY_WEBHOOK_SECRET_PREVIOUS = os.environ.get('RAZORPAY_WEBHOOK_SECRET_PREVIOUS', '')
+RAZORPAY_CURRENCY = os.environ.get('RAZORPAY_CURRENCY', 'INR')
+
 # When running "python manage.py test", use a fast in-memory SQLite database
 # instead of PostgreSQL. WHY: the Django test runner creates a *separate* test
 # database, which requires the CREATEDB privilege on our Postgres user. Rather
@@ -125,6 +134,10 @@ if 'test' in sys.argv:
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': ':memory:',   # ':memory:' = never written to disk
     }
+
+    # No test may use the keys in a developer's .env, or it could reach Razorpay.
+    RAZORPAY_KEY_ID = RAZORPAY_KEY_SECRET = ''
+    RAZORPAY_WEBHOOK_SECRET = RAZORPAY_WEBHOOK_SECRET_PREVIOUS = ''
 
 
 # Password validation

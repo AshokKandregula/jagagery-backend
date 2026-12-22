@@ -7,6 +7,7 @@ Flow:
   4. PATCH /api/staff/orders/<id>/ {status}  -> advance an order's state
 """
 
+import logging
 import secrets
 from datetime import timedelta
 
@@ -28,6 +29,11 @@ from catalog.serializers import ProductSerializer
 from compliance.models import LabReport, LotOrigin, ProductionStep
 from orders.models import Coupon, Order, WholesaleQuote
 from orders.serializers import OrderReadSerializer
+from payments.gateway import GatewayError
+from payments.ledger import PaymentRefused
+from payments.models import Payment
+from payments.paise import from_paise
+from payments.refunds import refund_order
 
 from .authentication import StaffTokenAuthentication
 from .models import StaffSignupGate, StaffToken
@@ -49,6 +55,8 @@ from .serializers import (
     StaffProductCreateSerializer,
     StaffProductGstRateErrorSerializer,
     StaffProductGstRateSerializer,
+    StaffRefundCreateSerializer,
+    StaffRefundSerializer,
     StaffSignupErrorSerializer,
     StaffSignupSerializer,
     StaffUserSerializer,
@@ -57,6 +65,7 @@ from .serializers import (
 
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 class StaffAuthMixin:
@@ -222,6 +231,11 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         Order.Status.CANCELLED: set(),
     }
 
+    def get_queryset(self):
+        # The queue holds work for the mill: an unpaid online order is not that yet.
+        queryset = super().get_queryset()
+        return queryset.for_the_mill() if self.action == 'list' else queryset
+
     @extend_schema(request=StaffOrderStatusSerializer, responses={200: OrderReadSerializer})
     def update(self, request, *args, **kwargs):
         """Handle PATCH/PUT: validate + apply a single status transition."""
@@ -230,6 +244,13 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         serializer = StaffOrderStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)   # 400 for an unknown status value
         new_status = serializer.validated_data['status']
+
+        if order.payment_due_at is not None:
+            return Response(
+                {'detail': 'This order is not paid yet. It is cancelled by itself if the '
+                           'payment does not arrive.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if new_status != order.status and new_status not in self.ALLOWED_TRANSITIONS[order.status]:
             return Response(
@@ -240,6 +261,41 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         order.status = new_status
         order.save(update_fields=['status'])
         return Response(OrderReadSerializer(order).data)
+
+    @extend_schema(
+        request=StaffRefundCreateSerializer,
+        responses={
+            200: StaffRefundSerializer, 201: StaffRefundSerializer,
+            400: StaffDetailSerializer, 401: StaffDetailSerializer,
+            403: StaffDetailSerializer, 503: StaffDetailSerializer,
+        },
+    )
+    @action(detail=True, methods=['post'])
+    def refund(self, request, pk=None):
+        """Refund an online payment in full or in part. Repeat with the same key to retry."""
+        order = self.get_object()
+        serializer = StaffRefundCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            refund, is_new = refund_order(
+                order,
+                key=serializer.validated_data['request_key'],
+                amount=serializer.validated_data.get('amount'),
+                reason=serializer.validated_data['reason'],
+                requested_by=request.user,
+            )
+        except PaymentRefused as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except GatewayError:
+            logger.exception('Order %s: no answer to a refund', order.code)
+            return Response(
+                {'detail': 'Razorpay did not answer. Send the same request_key again.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(
+            StaffRefundSerializer(refund).data,
+            status=status.HTTP_201_CREATED if is_new else status.HTTP_200_OK,
+        )
 
 
 class StaffProductViewSet(mixins.ListModelMixin,
@@ -570,7 +626,7 @@ class StaffDashboardView(StaffAuthMixin, APIView):
     def get(self, request):
         today = timezone.localdate()
         todays_orders = list(
-            Order.objects.filter(created_at__date=today)
+            Order.objects.for_the_mill().filter(created_at__date=today)
             .select_related('customer')
             .prefetch_related('items__variant__product', 'payment')
         )
@@ -580,7 +636,8 @@ class StaffDashboardView(StaffAuthMixin, APIView):
             start=0,
         )
         queue_orders = (
-            Order.objects.exclude(status__in=[Order.Status.DELIVERED, Order.Status.CANCELLED])
+            Order.objects.for_the_mill()
+            .exclude(status__in=[Order.Status.DELIVERED, Order.Status.CANCELLED])
             .select_related('customer')
             .prefetch_related('items__variant__product')[:10]
         )
@@ -625,6 +682,13 @@ class StaffDashboardView(StaffAuthMixin, APIView):
             }
             for row in low_stock[:5]
         ]
+        for payment in Payment.objects.refund_due().select_related('order'):
+            alerts.append({
+                'kind': 'REFUND_DUE',
+                'message': f'{payment.order.code} needs a refund of '
+                           f'₹{from_paise(payment.owed_paise)}',
+                'resource_id': payment.order_id,
+            })
         if pending_labs:
             alerts.append({
                 'kind': 'LAB_PENDING',

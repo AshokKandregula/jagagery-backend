@@ -19,7 +19,8 @@ class OrderAdmin(admin.ModelAdmin):
     list_filter = ['status', 'payment_method']
     search_fields = ['code', 'customer__phone', 'ship_name']
     # GST is the sum of the lines' frozen tax; editing it here would break that.
-    readonly_fields = ['tax']
+    # Clearing the due time by hand would send an unpaid order to the mill.
+    readonly_fields = ['tax', 'payment_due_at']
     inlines = [OrderItemInline]
 
 

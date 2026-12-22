@@ -20,20 +20,21 @@ from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.test import APITestCase
 
 from accounts.models import OtpCode
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
 from compliance.models import LabReport
+from payments.testing import RazorpayTestCase
 
 User = get_user_model()
 
 
 @override_settings(OTP_ACCEPT_ANY_CODE=False)   # the real code check, whatever DEBUG is locally
-class OrderJourneyTests(APITestCase):
+class OrderJourneyTests(RazorpayTestCase):
     phone = '+919845011111'
 
     def setUp(self):
+        super().setUp()
         # The starting catalogue: one published product with stock in a cleared lot.
         today = timezone.localdate()
         self.product = Product.objects.create(name='Jaggery Block', is_published=True)
@@ -127,11 +128,15 @@ class OrderJourneyTests(APITestCase):
         self.stock.refresh_from_db()
         self.assertEqual(self.stock.quantity, 8)
 
-        # 4. The customer pays (UPI by default) and the gateway confirms.
+        # 4. Until it is paid the mill is not offered the order. The customer pays (UPI by
+        #    default); only the proof from Razorpay marks it paid.
+        self.assertEqual(self._move(staff, order['id'], 'PACKED').status_code, 400)
+        self._as(customer)
         res = self.client.post('/api/payments/', {'order': order['id']}, format='json')
         self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
         self.assertEqual(Decimal(res.data['amount']), Decimal('452.20'))   # no COD fee
-        res = self.client.post(f'/api/payments/{res.data["id"]}/confirm/')
+        self.razorpay.pay(res.data['checkout']['razorpay_order_id'])
+        res = self.confirm(res.data['id'])
         self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
         self.assertEqual(res.data['status'], 'PAID')
 
