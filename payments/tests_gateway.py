@@ -49,6 +49,7 @@ class GatewayCallTests(SimpleTestCase):
         self.assertTrue(call.call_args.args[0].endswith('/v1/orders/order_1/payments'))
         gateway.fetch_refunds('pay_1')
         self.assertTrue(call.call_args.args[0].endswith('/v1/payments/pay_1/refunds'))
+        self.assertEqual(call.call_args.kwargs['params'], {'count': 100})
 
     def test_a_refusal_and_a_breakdown_are_told_apart(self):
         self.answer('get', {'error': {'code': 'BAD_REQUEST_ERROR', 'description': 'No'}}, 400)

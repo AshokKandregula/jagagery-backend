@@ -368,8 +368,11 @@ paths:
   /api/payments/:
     post:
       operationId: api_payments_create
-      description: 'Start paying for an order. Call it again to retry: 200 with the
-        same payment.'
+      description: |-
+        Start paying for an order. Call it again to retry: 200 with the same payment.
+
+        400 means this order cannot be paid and has to be placed again; 503 means try
+        again later with the same order.
       tags:
       - api
       requestBody:

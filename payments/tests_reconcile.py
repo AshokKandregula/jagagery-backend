@@ -84,6 +84,12 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.assertNotIn('is unpaid', output)
         self.assertEqual(self.state(), ('PENDING', 8))
 
+    def test_an_order_from_before_this_feature_is_followed_once_its_payment_was_started(self):
+        Order.objects.update(payment_due_at=None, created_at=timezone.now() - timedelta(days=30))
+        self.start(self.order)
+        self.razorpay.pay('order_1')
+        self.assertIn(f'{self.order.code}: paid', self.run_command())
+
     def test_one_order_that_cannot_be_checked_does_not_stop_the_others(self):
         self.start(self.order)
         other = self.place_order()
@@ -169,5 +175,5 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.run_command()
         self.assertEqual(PaymentRefund.objects.get().status, 'REQUESTED')
         PaymentRefund.objects.update(created_at=timezone.now() - timedelta(hours=25))
-        self.assertIn('has a refund of ₹427.00 that failed', self.run_command())
+        self.assertIn('had a refund fail: ₹427.00', self.run_command())
         self.assertEqual(PaymentRefund.objects.get().status, 'FAILED')

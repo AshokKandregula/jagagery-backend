@@ -40,15 +40,14 @@ class Command(BaseCommand):
             raise CommandError(f'Razorpay could not be asked about: {", ".join(unchecked)}.')
 
     def _orders_to_check(self):
-        recently_released = Q(
-            status=Order.Status.CANCELLED,
-            created_at__gte=timezone.now() - WATCH_AFTER_ORDER,
-            payment__status=Payment.Status.FAILED,
+        now = timezone.now()
+        started_but_unpaid = Q(
             payment__razorpay_order_id__isnull=False,
-        )
-        recently_paid = Q(payment__paid_at__gte=timezone.now() - WATCH_AFTER_PAID)
+            payment__status__in=[Payment.Status.PENDING, Payment.Status.FAILED],
+        ) & (Q(status=Order.Status.PENDING) | Q(created_at__gte=now - WATCH_AFTER_ORDER))
+        recently_paid = Q(payment__paid_at__gte=now - WATCH_AFTER_PAID)
         return Order.objects.filter(
-            Q(payment_due_at__isnull=False) | recently_released | recently_paid,
+            Q(payment_due_at__isnull=False) | started_but_unpaid | recently_paid,
         )
 
     def _settle(self, order):

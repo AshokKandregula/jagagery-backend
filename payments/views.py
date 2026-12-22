@@ -77,7 +77,11 @@ class PaymentViewSet(viewsets.GenericViewSet):
         },
     )
     def create(self, request):
-        """Start paying for an order. Call it again to retry: 200 with the same payment."""
+        """Start paying for an order. Call it again to retry: 200 with the same payment.
+
+        400 means this order cannot be paid and has to be placed again; 503 means try
+        again later with the same order.
+        """
         serializer = PaymentCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -91,17 +95,14 @@ class PaymentViewSet(viewsets.GenericViewSet):
 
         is_new = not Payment.objects.filter(order=order).exists()
         if order.payment_method == Order.PaymentMethod.COD:
-            if not is_new:
-                return _detail(
-                    'This order already has a payment.', status.HTTP_400_BAD_REQUEST,
-                )
-            payment = Payment.objects.create(
-                order=order, provider=Payment.Provider.COD,
-                handling_fee=COD_HANDLING_FEE, amount=order.total + COD_HANDLING_FEE,
-            )
+            # Asked twice when the first answer was lost: the same payment, one fee.
+            payment, _ = Payment.objects.get_or_create(order=order, defaults={
+                'provider': Payment.Provider.COD, 'handling_fee': COD_HANDLING_FEE,
+                'amount': order.total + COD_HANDLING_FEE,
+            })
         else:
-            if order.total > 0 and not gateway.is_configured():
-                return _detail(NOT_AVAILABLE, status.HTTP_503_SERVICE_UNAVAILABLE)
+            if is_new and order.total > 0 and not gateway.is_configured():
+                return _detail(NOT_AVAILABLE, status.HTTP_400_BAD_REQUEST)
             try:
                 payment = start_online_payment(order)
             except PaymentRefused as exc:

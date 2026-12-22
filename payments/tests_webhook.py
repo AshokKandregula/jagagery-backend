@@ -56,6 +56,13 @@ class WebhookTests(RazorpayTestCase):
         self.assertEqual(self.confirm(self.payment.id).data['paid_at'], paid_at)
         self.assertEqual(PaymentAttempt.objects.count(), 1)
 
+    def test_a_failure_before_an_authorisation_does_not_hide_it(self):
+        tries = (('pay_0', 'failed'), ('pay_1', 'authorized'))
+        for number, (payment_id, state) in enumerate(tries):
+            entity = self.razorpay.pay('order_1', payment_id, status=state, captured=False)
+            self.deliver(f'payment.{state}', {'payment': entity}, event_id=f'evt_{number}')
+        self.assertEqual(self.status(), 'PENDING')
+
     def test_an_authorised_payment_holds_the_order_and_closes_the_window(self):
         held = self.razorpay.pay('order_1', status='authorized', captured=False)
         self.deliver('payment.authorized', {'payment': held})

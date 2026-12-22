@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 
-from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from orders.models import Order
@@ -22,9 +21,6 @@ def payments_needing_attention() -> list[tuple[Order, str]]:
         for attempt in PaymentAttempt.objects.to_give_back().select_related('payment__order')
     ]
     refunds = PaymentRefund.objects.select_related('attempt__payment__order')
-    made_again = PaymentRefund.objects.not_failed().filter(
-        attempt=OuterRef('attempt'), created_at__gt=OuterRef('created_at'),
-    )
     found += [
         (refund.attempt.payment.order,
          f'has a refund of ₹{refund.amount} that Razorpay has not confirmed: '
@@ -32,10 +28,9 @@ def payments_needing_attention() -> list[tuple[Order, str]]:
         for refund in refunds.filter(status=PaymentRefund.Status.REQUESTED)
     ]
     found += [
-        (refund.attempt.payment.order, f'has a refund of ₹{refund.amount} that failed: make it again')
-        for refund in refunds.filter(
-            ~Exists(made_again), status=PaymentRefund.Status.FAILED,
-        )
+        (attempt.payment.order,
+         f'had a refund fail: ₹{from_paise(missing)} has not gone back to the customer')
+        for attempt, missing in _failed_refunds()
     ]
     waiting = PaymentAttempt.objects.filter(
         status=PaymentAttempt.Status.AUTHORIZED,
@@ -52,3 +47,22 @@ def payments_needing_attention() -> list[tuple[Order, str]]:
         if order not in {attempt.payment.order for attempt in waiting}
     ]
     return found
+
+
+def _failed_refunds():
+    """Payments with failed refunds that later ones do not make up for, and by how much.
+
+    Money listed by to_give_back is left out: one debt is reported once.
+    """
+    attempts = PaymentAttempt.objects.filter(refunds__status=PaymentRefund.Status.FAILED).exclude(
+        pk__in=PaymentAttempt.objects.to_give_back().values('pk'),
+    )
+    for attempt in attempts.select_related('payment__order').distinct():
+        failed = attempt.refunds.filter(status=PaymentRefund.Status.FAILED)
+        made_later = attempt.refunds.not_failed().filter(
+            created_at__gt=failed.earliest('created_at').created_at,
+        )
+        missing = sum(refund.amount_paise for refund in failed)
+        missing -= sum(refund.amount_paise for refund in made_later)
+        if missing > 0:
+            yield attempt, missing

@@ -1,8 +1,10 @@
 """Staff refunds: never more than was paid, never twice for one request."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from razorpay.errors import BadRequestError, ServerError
 
 from orders.models import Order
@@ -56,6 +58,7 @@ class StaffRefundTests(RazorpayTestCase):
         self.assertEqual(PaymentRefund.objects.get().status, 'REQUESTED')
         self.assertEqual(self.refund('refund-key-2', amount='1.00').status_code, 400)
         self.razorpay.error = None
+        self.let_a_minute_pass()
         self.assertEqual(self.refund().data['status'], 'PENDING')
         self.assertEqual(list(self.razorpay.refunds), ['refund-key-1'])
 
@@ -67,6 +70,9 @@ class StaffRefundTests(RazorpayTestCase):
 
     def razorpay_refuses(self, reason):
         return patch.object(self.razorpay.payment, 'refund', side_effect=BadRequestError(reason))
+
+    def let_a_minute_pass(self):
+        PaymentRefund.objects.update(updated_at=timezone.now() - timedelta(minutes=1))
 
     def finish(self, key, status='processed', event_id='evt_1'):
         self.deliver(f'refund.{status}', self.razorpay.finish_refund(key, status), event_id)
@@ -83,6 +89,7 @@ class StaffRefundTests(RazorpayTestCase):
     def test_a_refused_retry_does_not_free_a_refund_that_went_through(self):
         self.razorpay.loses_answers = True
         self.assertEqual(self.refund(amount='400.00').status_code, 503)
+        self.let_a_minute_pass()
         with self.razorpay_refuses('Too many requests'):
             self.assertEqual(self.refund(amount='400.00').status_code, 200)
         self.assertEqual(PaymentRefund.objects.get().status, 'PENDING')
@@ -92,9 +99,11 @@ class StaffRefundTests(RazorpayTestCase):
         self.razorpay.error = ServerError('timeout')
         self.refund(amount='400.00')
         self.razorpay.error = None
+        self.let_a_minute_pass()
         with self.razorpay_refuses('Another request is in progress'):
             self.assertEqual(self.refund(amount='400.00').status_code, 503)
         self.assertEqual(self.refund('refund-key-2', amount='400.00').status_code, 400)
+        self.let_a_minute_pass()
         self.assertEqual(self.refund(amount='400.00').status_code, 200)
 
     def test_an_order_can_be_refunded_after_an_extra_payment_was_given_back(self):
@@ -110,20 +119,47 @@ class StaffRefundTests(RazorpayTestCase):
             'payment': self.razorpay.pay('order_2', 'pay_slow'),
         }, 'evt_2')
         self.sign_in(self.staff_token)
-        for key, payment in (('refund-key-1', 'pay_slow'), ('refund-key-2', 'pay_good')):
-            self.assertEqual(self.refund(key).status_code, 201)
-            self.assertEqual(self.razorpay.refunds[key]['payment_id'], payment)
-        self.assertEqual(self.refund('refund-key-3').status_code, 400)
+        self.assertEqual(self.refund('refund-key-1').status_code, 201)
+        self.assertEqual(self.razorpay.refunds['refund-key-1']['payment_id'], 'pay_slow')
+        # A second click on the same alert must not give the order away.
+        careless = self.refund('refund-key-2')
+        self.assertEqual(careless.status_code, 400)
+        self.assertIn('give the amount', careless.data['detail'])
+        self.assertEqual(self.refund('refund-key-3', amount='427.00').status_code, 201)
+        self.assertEqual(self.razorpay.refunds['refund-key-3']['payment_id'], 'pay_good')
+        self.assertEqual(self.refund('refund-key-4').status_code, 400)
 
     def test_a_failed_refund_can_be_made_again_and_is_shown(self):
         self.refund()
         self.finish('refund-key-1', 'failed')
         self.assertEqual(self.alerts(), [
-            f'{self.order.code} has a refund of ₹427.00 that failed: make it again',
+            f'{self.order.code} had a refund fail: ₹427.00 has not gone back to the customer',
         ])
         self.assertEqual(self.refund().status_code, 400)
         self.assertEqual(self.refund('refund-key-2').status_code, 201)
         self.assertEqual(self.alerts(), [])
+
+    def test_a_smaller_later_refund_does_not_hide_a_failed_one(self):
+        self.refund(amount='300.00')
+        self.finish('refund-key-1', 'failed')
+        self.refund('refund-key-2', amount='10.00')
+        self.assertEqual(self.alerts(), [
+            f'{self.order.code} had a refund fail: ₹290.00 has not gone back to the customer',
+        ])
+
+    def test_a_failed_refund_of_an_extra_payment_is_one_alert_not_two(self):
+        self.deliver('payment.captured', {'payment': self.razorpay.pay('order_1', 'pay_2')})
+        self.sign_in(self.staff_token)
+        self.refund()
+        self.finish('refund-key-1', 'failed', 'evt_2')
+        self.assertEqual(self.alerts(), [f'{self.order.code} needs a refund of ₹427.00'])
+
+    def test_a_double_click_sends_one_refund(self):
+        self.razorpay.error = ServerError('timeout')
+        self.refund()
+        self.razorpay.error = None
+        self.assertEqual(self.refund().status_code, 503)
+        self.assertFalse(self.razorpay.refunds)
 
     def test_a_finished_refund_is_not_reopened_by_an_older_event(self):
         self.refund()
@@ -182,6 +218,7 @@ class StaffRefundTests(RazorpayTestCase):
         self.refund()
         self.assertIn('send it again with the key refund-key-1', self.alerts()[0])
         self.razorpay.error = None
+        self.let_a_minute_pass()
         self.refund()
         self.assertEqual(self.alerts(), [])
 

@@ -174,7 +174,10 @@ def _apply(payment, attempt, *, is_refunded):
             _mark_paid(payment, attempt)
         else:
             logger.error('Order %s: captured money does not match the order', payment.order.code)
-    elif attempt.status == PaymentAttempt.Status.FAILED and not payment.has_authorized_attempt:
+    elif payment.has_authorized_attempt:
+        payment.status = Payment.Status.PENDING
+        payment.save(update_fields=['status'])
+    elif attempt.status == PaymentAttempt.Status.FAILED:
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=['status'])
 

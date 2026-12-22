@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 # Razorpay lists a refund at once. One it still does not know after this was never made.
 LOST_AFTER = timedelta(days=1)
+# Longer than one call can take, so two tries of one refund are never under way together.
+ONE_TRY = timedelta(seconds=30)
 
 
 def refund_order(
@@ -79,9 +81,18 @@ def _reserve(order, key, amount, reason, requested_by):
         same_order = existing.attempt.payment.order_id == order.pk
         if not same_order or (amount is not None and existing.amount != amount):
             raise PaymentRefused('This request key was used for another refund.')
+        if existing.status == PaymentRefund.Status.REQUESTED:
+            if timezone.now() < existing.updated_at + ONE_TRY:
+                raise gateway.GatewayUnavailable('This refund is being sent right now')
+            existing.save(update_fields=['updated_at'])
         return existing, False
 
     attempt = _attempt_to_refund(order)
+    if amount is None and attempt and _is_order_itself(attempt) and _was_paid_twice(order):
+        raise PaymentRefused(
+            'The extra payment of this order was already given back. '
+            'To refund the order itself, give the amount.',
+        )
     left = attempt.refundable_paise if attempt else 0
     amount_paise = left if amount is None else to_paise(amount)
     if left == 0:
@@ -93,6 +104,17 @@ def _reserve(order, key, amount, reason, requested_by):
         reason=reason, requested_by=requested_by,
     )
     return refund, True
+
+
+def _is_order_itself(attempt):
+    return attempt.razorpay_payment_id == attempt.payment.provider_ref
+
+
+def _was_paid_twice(order):
+    captured = PaymentAttempt.objects.filter(
+        payment__order=order, status=PaymentAttempt.Status.CAPTURED,
+    )
+    return order.status != Order.Status.CANCELLED and captured.count() > 1
 
 
 def _attempt_to_refund(order):

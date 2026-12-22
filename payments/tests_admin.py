@@ -43,4 +43,6 @@ class PaymentsInTheDjangoAdminTests(RazorpayTestCase):
             page = self.client.get(reverse('admin:orders_order_change', args=[order.pk]))
             self.assertEqual('name="status"' not in page.content.decode(), is_locked)
             self.assertNotContains(page, 'name="payment_due_at')
+            for field in ('payment_method', 'total'):
+                self.assertEqual(f'name="{field}"' not in page.content.decode(), is_locked)
         self.assertEqual(Order.objects.count(), 2)

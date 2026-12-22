@@ -58,10 +58,12 @@ class PaymentTests(RazorpayTestCase):
         self.assertIsNone(second.data['checkout'])
         self.assertEqual(len(self.razorpay.orders), 1)
 
-    def test_cannot_start_cash_on_delivery_twice_for_same_order(self):
+    def test_starting_cash_on_delivery_twice_keeps_one_payment_and_one_fee(self):
         order = self._make_order(method=Order.PaymentMethod.COD)
-        self.assertEqual(self.start(order).status_code, status.HTTP_201_CREATED)
-        self.assertEqual(self.start(order).status_code, status.HTTP_400_BAD_REQUEST)
+        first, second = self.start(order), self.start(order)
+        self.assertEqual((first.status_code, second.status_code), (201, 200))
+        self.assertEqual(second.data, first.data)
+        self.assertEqual(Decimal(second.data['handling_fee']), COD_HANDLING_FEE)
 
     def test_cannot_pay_for_someone_elses_order(self):
         other = Customer.objects.create(phone='+910000000000')

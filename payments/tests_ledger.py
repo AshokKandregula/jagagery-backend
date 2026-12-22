@@ -291,9 +291,16 @@ class NoKeysTests(RazorpayTestCase):
     def test_online_payment_says_it_is_not_available_and_records_nothing(self):
         order = self.place_order()
         response = self.start(order)
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 400)
         self.assertIn('not available', response.data['detail'])
         self.assertFalse(Payment.objects.exists())
+
+    def test_a_customer_who_may_have_paid_is_not_told_to_order_again(self):
+        order = self.place_order()
+        with override_settings(RAZORPAY_KEY_ID='a', RAZORPAY_KEY_SECRET='b'):
+            self.start(order)
+        self.razorpay.error = BadRequestError('Authentication failed')
+        self.assertEqual(self.start(order).status_code, 503)
 
     def test_cash_on_delivery_still_works(self):
         self.assertEqual(self.start(self.place_order(method='COD')).status_code, 201)
