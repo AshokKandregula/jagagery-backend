@@ -109,14 +109,14 @@ class FakeRazorpay:
         if key not in self.refunds:
             self.refunds[key] = {
                 'id': f'rfnd_{len(self.refunds) + 1}', 'payment_id': payment_id,
-                'status': 'pending', **data,
+                'status': 'pending', 'created_at': len(self.refunds) + 1, **data,
             }
         if self.loses_answers:
             raise ServerError('timeout')
         return self.refunds[key]
 
     def _payment_refunds(self, payment_id, **_options):
-        items = [r for r in self.refunds.values() if r['payment_id'] == payment_id]
+        items = [r for r in reversed(self.refunds.values()) if r['payment_id'] == payment_id]
         return self._answer({'items': items})
 
 

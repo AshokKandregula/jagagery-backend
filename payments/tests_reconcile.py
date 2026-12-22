@@ -1,6 +1,7 @@
 """The reconcile_payments command: find missed payments, release unpaid orders."""
 
 from datetime import timedelta
+from decimal import Decimal
 from io import StringIO
 
 from django.core.management import CommandError, call_command
@@ -177,3 +178,15 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         PaymentRefund.objects.update(created_at=timezone.now() - timedelta(hours=25))
         self.assertIn('had a refund fail: ₹427.00', self.run_command())
         self.assertEqual(PaymentRefund.objects.get().status, 'FAILED')
+
+    def test_a_failed_refund_already_repaid_at_razorpay_is_not_reported_as_owed(self):
+        paid = self.place_paid_order()
+        refund_order(
+            paid, key='refund-key-1', amount=Decimal('100.00'), reason='', requested_by=None,
+        )
+        self.razorpay.finish_refund('refund-key-1', 'failed')
+        self.razorpay.payment.refund(
+            'pay_1', data={'amount': 10000}, headers={'X-Refund-Idempotency': 'by-hand'},
+        )
+        self.assertEqual(self.run_command(), '')
+        self.assertEqual(PaymentRefund.objects.count(), 2)

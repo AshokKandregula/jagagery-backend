@@ -149,7 +149,9 @@ def fetch_refunds(razorpay_payment_id: str) -> list[GatewayRefund]:
     reply = _call(
         get_client().payment.fetch_multiple_refund, razorpay_payment_id, data={'count': 100},
     )
-    return [GatewayRefund.from_entity(entity) for entity in reply['items']]
+    # Oldest first: attention.py works out what is still owed from the order they are stored in.
+    entities = sorted(reply['items'], key=lambda entity: entity.get('created_at') or 0)
+    return [GatewayRefund.from_entity(entity) for entity in entities]
 
 
 def refund(*, razorpay_payment_id: str, amount_paise: int, key: str) -> GatewayRefund:
