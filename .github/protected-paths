@@ -1,0 +1,14 @@
+# Protected code (hub CLAUDE.md): a pull request that changes a path below
+# needs the founder's 'protected-code-ok' label. The protected-code workflow
+# checks it, using this file as it is on main. It must equal this repo's
+# "protected" list in the hub's .claude/hooks/rules.json; the hub's kit test
+# tests/kit/test_protected_lists.py compares them.
+payments/*
+orders/views.py
+orders/views/*
+orders/serializers.py
+orders/serializers/*
+orders/models.py
+orders/models/*
+orders/tests_inventory_checkout.py
+.github/*

@@ -21,8 +21,8 @@ skip/delete/weaken a test, `--no-verify`, force-push.
 ## Protected code — do not touch unless the task names it
 
 - `payments/` (all of it)
-- checkout in `orders/`: `views.py`, `serializers.py`, the totals and coupon
-  maths in `models.py`, `tests_inventory_checkout.py`
+- checkout in `orders/`: `views`, `serializers`, `models` (totals and coupons), `tests_inventory_checkout.py`
+- CI fails a PR that changes these or `.github/` until the founder adds the `protected-code-ok` label; never add it yourself
 
 New `orders` endpoints go in their own module `orders/<topic>.py` (reference
 `orders/offers.py`), never in the protected files.
