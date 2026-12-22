@@ -8,9 +8,9 @@ this repo's "protected" list in the hub's .claude/hooks/rules.json (which
 includes .github/*). The founder approves by adding the label protected-code-ok
 after reviewing the pull request; agents never add it.
 
-The protected-code workflow runs this file and its list as they are on main
-(pull_request_target), so a pull request cannot loosen its own check, and it
-only reads the pull request's file names: it never runs the pull request's code.
+The protected-code workflow copies this file and its list from main and runs
+them there, so a pull request cannot loosen them, and it only reads the pull
+request's file names: it never runs the pull request's code.
 
   protected_paths.py <base> <head> <labels-json>   compare head with its merge base
   protected_paths.py --self-test                   run this file's own tests
