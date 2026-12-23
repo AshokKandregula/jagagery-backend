@@ -18,8 +18,10 @@ def test_staff_stock_edits_work_on_postgres():
     django.setup()
     assert connection.vendor == 'postgresql'
 
-    failures = DiscoverRunner(interactive=False).run_tests(
-        ['staff.tests_stock', 'staff.tests_inventory_allocation', 'tests.stock_lock_order.StockLockOrderTests'],
-    )
+    failures = DiscoverRunner(interactive=False).run_tests([
+        'staff.tests_stock',
+        'staff.tests_inventory_allocation',
+        'tests.stock_lock_order.StockLockOrderTests',
+    ])
 
     assert failures == 0
