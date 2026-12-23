@@ -1,7 +1,7 @@
-"""The staff stock suites, on a real PostgreSQL database.
+"""The staff stock suites and the lock order tests, on a real PostgreSQL database.
 
-`manage.py test` runs them on SQLite, which ignores row locks, so it cannot see a
-lock that PostgreSQL refuses.
+`manage.py test` uses SQLite, which ignores row locks, so it cannot see a lock that
+PostgreSQL refuses.
 """
 import os
 

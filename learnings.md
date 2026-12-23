@@ -18,7 +18,7 @@ The goal is that each row ends as an automatic check, so it never happens again.
 |--------------------|-------------|----------|-------------|
 | 2026-11-30 | 0 | 1 | 1 |
 | 2026-12-07 | 0 | 3 | 1 |
-| 2026-12-21 | 0 | 1 | 1 |
+| 2026-12-21 | 0 | 2 | 2 |
 
 ## Log
 
@@ -29,3 +29,4 @@ The goal is that each row ends as an automatic check, so it never happens again.
 | 2026-12-10 | failure | Tests with fixed 2027 expiry dates would have turned `main` red on 2027-01-02 | Hard-coded future dates in fixtures | Dates built from `timezone.localdate()` (rule in `CLAUDE.md`); found by running the suite with the clock moved to 2027 | rule | [backend#10](https://github.com/AshokKandregula/jagagery-backend/pull/10) |
 | 2026-12-10 | failure | The new contract CI check failed: the schema came out different on Windows and Linux | drf-spectacular guessed the URL prefix with `os.path.commonpath`, which differs by OS | `SCHEMA_PATH_PREFIX` pinned; CI fails on a stale contract | check | [backend#9](https://github.com/AshokKandregula/jagagery-backend/pull/9) |
 | 2026-12-22 | failure | Running the suite on PostgreSQL showed that changing a stock row in the staff API fails there: "FOR UPDATE cannot be applied to the nullable side of an outer join" (`StaffInventoryViewSet.update`), on `main` too | SQLite ignores `select_for_update()`, so no test in CI could see a lock query PostgreSQL refuses | `tests/test_stock_on_postgres.py` runs the staff stock tests on PostgreSQL in CI. The rest of the suite still runs on SQLite only (backend standard P8) | check | [backend#20](https://github.com/AshokKandregula/jagagery-backend/pull/20) |
+| 2026-12-23 | failure | CI red on a one-line docstring change: "API contract (openapi-schema.yml) is up to date" failed | drf-spectacular publishes a view method's docstring as the endpoint's description | Put notes for developers in a `#` comment, not in a view docstring; the contract check in CI catches it | check | [backend#20](https://github.com/AshokKandregula/jagagery-backend/pull/20) |

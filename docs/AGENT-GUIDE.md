@@ -117,7 +117,7 @@ payments/          payments, Razorpay ledger, `reconcile_payments`      ← prot
 fulfilment/        shipping + tracking
 compliance/        lab reports, lot clearance
 staff/             staff API, permissions, `seed_demo` management command
-tests/             test_smoke.py (pytest smoke gate) · test_*_on_postgres.py (CI only)
+tests/             test_smoke.py (pytest smoke gate) · test_stock_on_postgres.py, stock_lock_order.py (CI only)
 openapi-schema.yml generated API contract
 requirements.txt · requirements-dev.txt · ruff.toml · pytest.ini
 ```
