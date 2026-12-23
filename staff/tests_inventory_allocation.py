@@ -213,7 +213,7 @@ class StaffInventoryAllocationTests(APITestCase):
         self.assertEqual(reduced.status_code, 200)
         self.assertEqual(reduced.data['quantity'], 10)
         self.assertEqual(increased.status_code, 400)
-        self.assertIn('quantity', increased.data)
+        self.assertEqual(set(increased.data), {'variant', 'batch', 'quantity'})
         allocation.refresh_from_db()
         self.assertEqual(allocation.quantity, 10)
 
