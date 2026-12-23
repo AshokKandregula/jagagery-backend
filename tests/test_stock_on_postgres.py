@@ -21,7 +21,7 @@ def test_staff_stock_edits_work_on_postgres():
     failures = DiscoverRunner(interactive=False).run_tests([
         'staff.tests_stock',
         'staff.tests_inventory_allocation',
-        'tests.stock_lock_order.StockLockOrderTests',
+        'staff.stock_lock_tests.StockLockOrderTests',
     ])
 
     assert failures == 0

@@ -1,4 +1,4 @@
-"""Two requests on one stock row. test_stock_on_postgres.py runs this: SQLite has no row locks."""
+"""Two requests on one stock row, on PostgreSQL: run by tests/test_stock_on_postgres.py only."""
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
