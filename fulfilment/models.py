@@ -6,6 +6,7 @@ travel with the parcel — the design shows the batch/lot travelling alongside i
 """
 
 from django.db import models
+from django.utils import timezone
 
 from orders.models import Order
 
@@ -46,4 +47,4 @@ class TrackingEvent(models.Model):
         ordering = ['happened_at']    # oldest first — the journey reads top to bottom
 
     def __str__(self):
-        return f'{self.label} @ {self.happened_at:%d %b %H:%M}'
+        return f'{self.label} @ {timezone.localtime(self.happened_at):%d %b %H:%M}'
