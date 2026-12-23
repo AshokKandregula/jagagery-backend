@@ -117,7 +117,7 @@ payments/          payments, Razorpay ledger, `reconcile_payments`      ← prot
 fulfilment/        shipping + tracking
 compliance/        lab reports, lot clearance
 staff/             staff API, permissions, `seed_demo` management command
-tests/             test_smoke.py (pytest smoke gate)
+tests/             test_smoke.py (pytest smoke gate) · test_*_on_postgres.py (CI only)
 openapi-schema.yml generated API contract
 requirements.txt · requirements-dev.txt · ruff.toml · pytest.ini
 ```
@@ -136,7 +136,7 @@ python -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
 
 ruff check .               # lint (rules in ruff.toml)
-pytest -q                  # smoke gate in tests/ (no database needed)
+pytest -q                  # tests/: the smoke gate; the PostgreSQL tests run only in CI
 python manage.py test      # per-app Django suites (in-memory SQLite)
 
 # dev server (needs Postgres + .env)

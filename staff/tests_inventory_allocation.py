@@ -213,6 +213,65 @@ class StaffInventoryAllocationTests(APITestCase):
         self.assertEqual(reduced.status_code, 200)
         self.assertEqual(reduced.data['quantity'], 10)
         self.assertEqual(increased.status_code, 400)
+        self.assertIn('quantity', increased.data)
+        allocation.refresh_from_db()
+        self.assertEqual(allocation.quantity, 10)
+
+    def test_stock_in_a_lot_with_a_lab_report_can_move_to_another_lot(self):
+        LabReport.objects.create(
+            batch=self.batch, lab_name='Envirocare', report_date=self.today,
+        )
+        other = self._create_lot('LOT-2', pressed_kg='3.00')
+        allocation = InventoryItem.objects.create(
+            variant=self.variant, batch=self.batch, quantity=20,
+        )
+
+        response = self.client.patch(
+            f'/api/staff/inventory/{allocation.id}/',
+            {'batch': other.id, 'quantity': 6},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['batch_code'], 'LOT-2')
+        allocation.refresh_from_db()
+        self.assertEqual((allocation.batch_id, allocation.quantity), (other.id, 6))
+
+    def test_refused_move_to_another_lot_changes_nothing(self):
+        small = self._create_lot('LOT-SMALL', pressed_kg='1.00')
+        taken = self._create_lot('LOT-TAKEN', pressed_kg='10.00')
+        InventoryItem.objects.create(variant=self.variant, batch=taken, quantity=1)
+        allocation = InventoryItem.objects.create(
+            variant=self.variant, batch=self.batch, quantity=4,
+        )
+        cases = (
+            ('too small', small.id, 'quantity'),
+            ('already holds this pack', taken.id, 'non_field_errors'),
+            ('not a lot', 'abc', 'batch'),
+        )
+        for case, batch, error_field in cases:
+            with self.subTest(case=case):
+                response = self.client.patch(
+                    f'/api/staff/inventory/{allocation.id}/',
+                    {'batch': batch},
+                    format='json',
+                )
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(list(response.data), [error_field])
+                allocation.refresh_from_db()
+                self.assertEqual(
+                    (allocation.batch_id, allocation.quantity), (self.batch.id, 4),
+                )
+
+    def _create_lot(self, batch_code, pressed_kg):
+        return Batch.objects.create(
+            batch_code=batch_code,
+            manufactured_on=self.today - timedelta(days=1),
+            expires_on=self.today + timedelta(days=30),
+            pressed_kg=Decimal(pressed_kg),
+            remaining_kg=Decimal(pressed_kg),
+        )
 
     def test_sulphur_positive_report_cannot_clear_stock(self):
         response = self.client.post('/api/staff/lab-reports/', {

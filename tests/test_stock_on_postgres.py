@@ -13,7 +13,6 @@ from django.test.runner import DiscoverRunner
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
 
-# Never on a developer's PC: its database user cannot create a test database.
 @pytest.mark.skipif('CI' not in os.environ, reason='needs a PostgreSQL user that can create databases')
 def test_staff_stock_edits_work_on_postgres():
     django.setup()

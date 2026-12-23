@@ -545,7 +545,7 @@ class StaffInventoryViewSet(StaffAuthMixin,
                     .values_list('pk', flat=True)
                 )
                 instance = (
-                    InventoryItem.objects.select_for_update()
+                    InventoryItem.objects.select_for_update(of=('self',))
                     .select_related('variant__product', 'batch__lab_report')
                     .get(pk=initial.pk)
                 )
