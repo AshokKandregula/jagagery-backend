@@ -3,12 +3,14 @@
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
 from catalog.models import InventoryItem, ProductVariant
 
 from .models import (
     FREE_SHIP_THRESHOLD,
+    PAYMENT_WINDOW,
     SHIPPING_FLAT,
     Address,
     Coupon,
@@ -16,6 +18,7 @@ from .models import (
     OrderItem,
     WholesaleQuote,
 )
+from .stock import lock_stock
 from .tax import allocate_discount, line_tax
 
 
@@ -70,6 +73,7 @@ class OrderCreateSerializer(serializers.Serializer):
         address = validated_data['address']
 
         # 1) Price every line from the DATABASE (never the client's numbers).
+        lock_stock({line['variant'].pk for line in validated_data['items']})
         subtotal = Decimal('0.00')
         computed_lines = []
         for line in validated_data['items']:
@@ -129,7 +133,9 @@ class OrderCreateSerializer(serializers.Serializer):
 
         total = (subtotal - discount + shipping + tax).quantize(Decimal('0.01'))
 
-        # 5) Persist the order + its frozen line items.
+        # 5) Persist the order + its frozen line items. An online order waits for its payment,
+        #    unless a coupon left nothing to pay.
+        pays_online = validated_data['payment_method'] != Order.PaymentMethod.COD and total > 0
         order = Order.objects.create(
             customer=customer,
             payment_method=validated_data['payment_method'],
@@ -138,6 +144,7 @@ class OrderCreateSerializer(serializers.Serializer):
             ship_pincode=address['pincode'], ship_state=address['state'],
             subtotal=subtotal, discount=discount, shipping=shipping, tax=tax, total=total,
             coupon_code=coupon_code,
+            payment_due_at=timezone.now() + PAYMENT_WINDOW if pays_online else None,
         )
         OrderItem.objects.bulk_create([
             OrderItem(
@@ -171,7 +178,7 @@ class OrderItemReadSerializer(serializers.ModelSerializer):
 
 class OrderReadSerializer(serializers.ModelSerializer):
     items = OrderItemReadSerializer(many=True, read_only=True)
-    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    status_display = serializers.CharField(source='status_label', read_only=True)
     reserved_kg = serializers.SerializerMethodField()
 
     def get_reserved_kg(self, obj) -> str:
@@ -184,7 +191,7 @@ class OrderReadSerializer(serializers.ModelSerializer):
             'id', 'code', 'status', 'status_display', 'payment_method',
             'ship_name', 'ship_phone', 'ship_line', 'ship_city', 'ship_pincode',
             'ship_state', 'subtotal', 'discount', 'shipping', 'tax', 'total',
-            'coupon_code', 'reserved_kg', 'items', 'created_at',
+            'coupon_code', 'reserved_kg', 'items', 'created_at', 'payment_due_at',
         ]
 
 

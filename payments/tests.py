@@ -1,23 +1,18 @@
-"""Tests for the mock payment layer (Razorpay + COD)."""
+"""Tests for the core of the payment endpoints: amounts, ownership, one payment per order."""
 
 from decimal import Decimal
 
 from rest_framework import status
-from rest_framework.test import APITestCase
 
-from accounts.models import AuthToken, Customer
+from accounts.models import Customer
 from orders.models import Order
 
 from .models import COD_HANDLING_FEE
+from .testing import RazorpayTestCase
 
 
-class PaymentTests(APITestCase):
+class PaymentTests(RazorpayTestCase):
     url = '/api/payments/'
-
-    def setUp(self):
-        self.customer = Customer.objects.create(phone='+919845022319')
-        self.token = AuthToken.objects.create(key='p' * 40, customer=self.customer)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token.key}')
 
     def _make_order(self, method=Order.PaymentMethod.UPI, total='409.00'):
         return Order.objects.create(
@@ -44,18 +39,31 @@ class PaymentTests(APITestCase):
 
     def test_confirm_marks_paid(self):
         order = self._make_order()
-        created = self.client.post(self.url, {'order': order.id}, format='json')
-        payment_id = created.data['id']
-        response = self.client.post(f'{self.url}{payment_id}/confirm/', format='json')
+        payment_id = self.start(order).data['id']
+        self.razorpay.pay('order_1')
+        response = self.confirm(payment_id)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['status'], 'PAID')
         self.assertIsNotNone(response.data['paid_at'])
 
     def test_cannot_pay_twice_for_same_order(self):
         order = self._make_order()
-        self.client.post(self.url, {'order': order.id}, format='json')
-        second = self.client.post(self.url, {'order': order.id}, format='json')
-        self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+        payment_id = self.start(order).data['id']
+        self.razorpay.pay('order_1')
+        self.confirm(payment_id)
+        second = self.start(order)
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.assertEqual(second.data['id'], payment_id)
+        self.assertEqual(second.data['status'], 'PAID')
+        self.assertIsNone(second.data['checkout'])
+        self.assertEqual(len(self.razorpay.orders), 1)
+
+    def test_starting_cash_on_delivery_twice_keeps_one_payment_and_one_fee(self):
+        order = self._make_order(method=Order.PaymentMethod.COD)
+        first, second = self.start(order), self.start(order)
+        self.assertEqual((first.status_code, second.status_code), (201, 200))
+        self.assertEqual(second.data, first.data)
+        self.assertEqual(Decimal(second.data['handling_fee']), COD_HANDLING_FEE)
 
     def test_cannot_pay_for_someone_elses_order(self):
         other = Customer.objects.create(phone='+910000000000')

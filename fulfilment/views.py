@@ -34,7 +34,7 @@ class OrderTrackingView(APIView):
         return Response({
             'order': order.code,
             'status': order.status,
-            'status_display': order.get_status_display(),
+            'status_display': order.status_label,
             'placed_at': order.created_at,
             'items': OrderItemReadSerializer(order.items.all(), many=True).data,
             'shipment': ShipmentSerializer(shipment).data if shipment else None,

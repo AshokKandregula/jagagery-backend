@@ -7,6 +7,7 @@ Money rule: the server ALWAYS recomputes prices and totals from the database. We
 trust amounts sent by the client — a browser could lie about the price.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import models
@@ -17,6 +18,9 @@ from catalog.models import Batch, ProductVariant
 # Business constants (design announcement bar: "FREE SHIPPING OVER ₹799").
 FREE_SHIP_THRESHOLD = Decimal('799')
 SHIPPING_FLAT = Decimal('49')
+
+# How long an online order holds its stock while the customer pays (feature 003, FR-38).
+PAYMENT_WINDOW = timedelta(minutes=45)
 
 
 class Address(models.Model):
@@ -67,6 +71,12 @@ class Coupon(models.Model):
         return min(discount, subtotal).quantize(Decimal('0.01'))
 
 
+class OrderQuerySet(models.QuerySet):
+    def for_the_mill(self):
+        """Orders the mill may work on: every one that is not waiting for its payment."""
+        return self.filter(payment_due_at__isnull=True)
+
+
 class Order(models.Model):
     """A placed order: a snapshot of what was bought, for how much, and where it ships."""
 
@@ -109,9 +119,21 @@ class Order(models.Model):
     coupon_code = models.CharField(max_length=30, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
+    # Set while an online order is unpaid: the customer must start paying before this.
+    # Empty once paid or cancelled, for cash on delivery, and for orders older than this field.
+    payment_due_at = models.DateTimeField(null=True, blank=True)
+
+    objects = OrderQuerySet.as_manager()
 
     class Meta:
         ordering = ['-created_at']
+        constraints = [
+            # An unpaid online order can never be packed, whoever writes the row.
+            models.CheckConstraint(
+                condition=models.Q(payment_due_at__isnull=True) | models.Q(status='PENDING'),
+                name='payment_due_only_while_pending',
+            ),
+        ]
 
     def __str__(self):
         return self.code or f'Order #{self.pk}'
@@ -121,6 +143,13 @@ class Order(models.Model):
         if not self.code:                             # then derive a human code from it
             self.code = f'VAJ-{24118 + self.pk}'      # confirmed brand, not mock prefix
             super().save(update_fields=['code'])
+
+    @property
+    def status_label(self):
+        """The status in words; an unpaid online order is not "To pack" yet."""
+        if self.payment_due_at is not None:
+            return 'Awaiting payment'
+        return self.get_status_display()
 
 
 class OrderItem(models.Model):

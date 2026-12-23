@@ -113,7 +113,7 @@ config/            settings.py · urls.py · asgi.py · wsgi.py
 accounts/          customers + auth (authentication.py)
 catalog/           products, variants, batches, inventory
 orders/            address book, coupons, checkout, orders      ← protected
-payments/          payments                                     ← protected
+payments/          payments, Razorpay ledger, `reconcile_payments`      ← protected
 fulfilment/        shipping + tracking
 compliance/        lab reports, lot clearance
 staff/             staff API, permissions, `seed_demo` management command
@@ -143,6 +143,29 @@ python manage.py test      # per-app Django suites (in-memory SQLite)
 python manage.py migrate
 python manage.py runserver
 ```
+
+## Online payments (Razorpay)
+
+Read `payments/ledger.py` first: every result, whichever way it arrives, is written by `record_payments`.
+Only `payments/gateway.py` talks to Razorpay. An unpaid online order has `payment_due_at` set, which keeps it
+out of the mill's queue; a database constraint refuses to pack it.
+
+Settings, read from `.env` only. With the first two empty the server starts, cash on delivery works and online
+payment says it is not available.
+
+| Variable | What it is |
+|----------|------------|
+| `RAZORPAY_KEY_ID` | Razorpay key id. Public: clients receive it from the API |
+| `RAZORPAY_KEY_SECRET` | Its secret |
+| `RAZORPAY_WEBHOOK_SECRET` | The secret typed into Razorpay's webhook form |
+| `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` | The old webhook secret while changing it; empty otherwise |
+| `RAZORPAY_CURRENCY` | `INR` when not set |
+
+`python manage.py reconcile_payments` finds payments we never heard about and cancels online orders nobody paid
+(45 minutes to start paying, 15 more to finish), returning their stock. **Schedule it every five to ten minutes**;
+nothing else gives that stock back. It exits with an error when Razorpay could not be asked.
+
+Tests use the fake in `payments/testing.py`; the settings are blanked while tests run, so none can reach Razorpay.
 
 ## Definition of done
 

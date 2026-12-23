@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework import status
 
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
+from payments.testing import use_fake_razorpay
 
 from .models import Coupon, Order
 from .tax import allocate_discount, line_tax
@@ -267,6 +268,7 @@ class OrderTaxConsequenceTests(CheckoutTestBase):
 
     def test_the_amount_collected_includes_gst(self):
         # FR-32: what the customer pays by UPI is the order total including GST.
+        use_fake_razorpay(self)
         order = self.client.post(self.url, self._order_payload(quantity=2), format='json').data
 
         payment = self.client.post('/api/payments/', {'order': order['id']}, format='json')

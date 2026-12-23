@@ -18,6 +18,7 @@ The goal is that each row ends as an automatic check, so it never happens again.
 |--------------------|-------------|----------|-------------|
 | 2026-11-30 | 0 | 1 | 1 |
 | 2026-12-07 | 0 | 3 | 1 |
+| 2026-12-21 | 0 | 1 | 0 |
 
 ## Log
 
@@ -27,3 +28,4 @@ The goal is that each row ends as an automatic check, so it never happens again.
 | 2026-12-09 | failure | `manage.py flush` deleted the staff sign-up gate row; first-admin sign-up would have been refused | The row is created by a migration, and flush does not re-run migrations | `impossible.md`: after flush, run `migrate staff 0001` then `migrate` | rule | — |
 | 2026-12-10 | failure | Tests with fixed 2027 expiry dates would have turned `main` red on 2027-01-02 | Hard-coded future dates in fixtures | Dates built from `timezone.localdate()` (rule in `CLAUDE.md`); found by running the suite with the clock moved to 2027 | rule | [backend#10](https://github.com/AshokKandregula/jagagery-backend/pull/10) |
 | 2026-12-10 | failure | The new contract CI check failed: the schema came out different on Windows and Linux | drf-spectacular guessed the URL prefix with `os.path.commonpath`, which differs by OS | `SCHEMA_PATH_PREFIX` pinned; CI fails on a stale contract | check | [backend#9](https://github.com/AshokKandregula/jagagery-backend/pull/9) |
+| 2026-12-22 | failure | Running the suite on PostgreSQL showed that changing a stock row in the staff API fails there: "FOR UPDATE cannot be applied to the nullable side of an outer join" (`StaffInventoryViewSet.update`), on `main` too | SQLite ignores `select_for_update()`, so no test in CI can see a lock query PostgreSQL refuses | None yet: hub REMAINING P1 (the fix) and backend standard P8 (run the suite on PostgreSQL in CI) | open | feature 003 |

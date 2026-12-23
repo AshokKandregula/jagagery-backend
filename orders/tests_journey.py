@@ -25,6 +25,7 @@ from rest_framework.test import APITestCase
 from accounts.models import OtpCode
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
 from compliance.models import LabReport
+from payments.testing import KEY_SECRET, sign, use_fake_razorpay
 
 User = get_user_model()
 
@@ -34,6 +35,7 @@ class OrderJourneyTests(APITestCase):
     phone = '+919845011111'
 
     def setUp(self):
+        self.razorpay = use_fake_razorpay(self)
         # The starting catalogue: one published product with stock in a cleared lot.
         today = timezone.localdate()
         self.product = Product.objects.create(name='Jaggery Block', is_published=True)
@@ -127,11 +129,18 @@ class OrderJourneyTests(APITestCase):
         self.stock.refresh_from_db()
         self.assertEqual(self.stock.quantity, 8)
 
-        # 4. The customer pays (UPI by default) and the gateway confirms.
+        # 4. Until it is paid the mill is not offered the order. The customer pays (UPI by
+        #    default); only the proof from Razorpay marks it paid.
+        self.assertEqual(self._move(staff, order['id'], 'PACKED').status_code, 400)
+        self._as(customer)
         res = self.client.post('/api/payments/', {'order': order['id']}, format='json')
         self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
         self.assertEqual(Decimal(res.data['amount']), Decimal('452.20'))   # no COD fee
-        res = self.client.post(f'/api/payments/{res.data["id"]}/confirm/')
+        self.razorpay.pay(res.data['checkout']['razorpay_order_id'], 'pay_1')
+        res = self.client.post(f'/api/payments/{res.data["id"]}/confirm/', {
+            'razorpay_payment_id': 'pay_1',
+            'razorpay_signature': sign(b'order_1|pay_1', KEY_SECRET),
+        }, format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
         self.assertEqual(res.data['status'], 'PAID')
 

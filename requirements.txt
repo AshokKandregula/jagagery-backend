@@ -10,4 +10,5 @@ Django==6.0.6            # Web framework: ORM, admin, URL routing, migrations
 psycopg[binary]==3.3.4   # PostgreSQL driver (binary = precompiled, no C compiler needed)
 python-dotenv==1.2.2     # Loads secrets from a .env file, keeping them out of git
 djangorestframework==3.17.1  # REST API toolkit: serializers, viewsets, routers, browsable API
+razorpay==2.0.2             # Razorpay SDK: online payments (used only by payments/gateway.py)
 drf-spectacular==0.28.0      # Generates the OpenAPI 3 schema (the contract for all frontends)
