@@ -1,7 +1,7 @@
 """The staff cancel suite on a real PostgreSQL database.
 
-`manage.py test` runs it on SQLite, which has no row locks, so two requests at the
-same moment can only be tested here.
+`manage.py test` uses SQLite, which has no row locks, so two requests at the same moment
+(staff/cancel_lock_tests.py) can only be tested here.
 """
 import os
 
@@ -19,6 +19,9 @@ def test_cancelling_an_order_works_on_postgres():
     django.setup()
     assert connection.vendor == 'postgresql'
 
-    failures = DiscoverRunner(interactive=False).run_tests(['staff.tests_cancel_stock'])
+    failures = DiscoverRunner(interactive=False).run_tests([
+        'staff.tests_cancel_stock',
+        'staff.cancel_lock_tests',
+    ])
 
     assert failures == 0
