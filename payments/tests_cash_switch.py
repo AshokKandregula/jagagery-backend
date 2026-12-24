@@ -1,7 +1,9 @@
 """An unpaid online order becomes cash on delivery; money that still arrives goes back."""
 
 from datetime import timedelta
+from io import StringIO
 
+from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
 from razorpay.errors import ServerError
@@ -89,7 +91,35 @@ class SwitchToCashTests(RazorpayTestCase):
         order = self.place_order()
         self.start(order)
         self.razorpay.error = ServerError('down')
-        self.assertEqual(self.switch(order).status_code, 200)
+        self.assertEqual(self.switch(order).json()['amount'], '452.00')
+        order.refresh_from_db()
+        self.assertEqual(order.payment_method, 'COD')
+
+    def test_a_payment_that_starts_during_the_switch_does_not_open_a_window(self):
+        order = self.place_order()
+        create = self.razorpay.order.create
+
+        def switch_meanwhile(**options):
+            reply = create(**options)
+            self.assertEqual(self.switch(order).status_code, 200)
+            return reply
+
+        self.razorpay.order.create = switch_meanwhile
+        refused = self.start(order)
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn('cash on delivery', refused.json()['detail'])
+        self.assertIsNone(Payment.objects.get().razorpay_order_id)
+
+    def test_a_late_payment_found_without_a_webhook_goes_back_too(self):
+        order = self.place_order()
+        self.start(order)
+        self.switch(order)
+        self.razorpay.pay('order_1')
+        for _ in range(2):
+            call_command('reconcile_payments', stdout=StringIO())
+            self.assertEqual([r['amount'] for r in self.razorpay.refunds.values()], [42700])
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.payment.status), ('PENDING', 'PENDING'))
 
     def test_an_order_past_its_time_cancelled_or_paid_cannot_be_switched(self):
         late = self.place_order()
@@ -100,7 +130,11 @@ class SwitchToCashTests(RazorpayTestCase):
         )
         for order in (late, cancelled):
             self.assertIsNone(self.payment_of(order)['cash_on_delivery_amount'])
-            self.assertEqual(self.switch(order).status_code, 400)
+            refused = self.switch(order)
+            self.assertEqual(refused.status_code, 400)
+            self.assertIn('can no longer be changed', refused.json()['detail'])
+            order.refresh_from_db()
+            self.assertEqual(order.payment_method, 'UPI')
 
     def test_nobody_else_can_switch_it(self):
         order = self.place_order()

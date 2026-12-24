@@ -55,6 +55,8 @@ class CustomerCancelTests(RazorpayTestCase):
         self.assertEqual(answer.status_code, 200, answer.data)
         self.assertEqual(self.status_of(order), 'CANCELLED')
         self.assertEqual((self.sent_back(), self.packs()), ([42700], 10))
+        order.payment.refresh_from_db()
+        self.assertEqual(order.payment.status, 'PAID')   # it was; the refund says the rest
         seen = answer.json()
         self.assertEqual(
             (seen['can_cancel'], seen['refund_amount'], seen['refund_state'], seen['refund_state_display'],
@@ -114,6 +116,22 @@ class CustomerCancelTests(RazorpayTestCase):
         self.assertEqual(self.look(order)['refund_amount'], '327.00')
         self.cancel(order)
         self.assertEqual(self.sent_back(), [32700])
+
+    def test_a_refund_that_failed_before_is_part_of_what_goes_back(self):
+        order = self.place_paid_order()
+        PaymentRefund.objects.create(
+            attempt=order.payment.attempts.get(), idempotency_key='part-refund-1',
+            status='FAILED', amount_paise=10000,
+        )
+        self.assertEqual(self.look(order)['refund_amount'], '427.00')
+        self.cancel(order)
+        self.assertEqual(self.sent_back(), [42700])
+
+    def test_an_order_cancelled_before_this_was_recorded_says_only_that(self):
+        order = self.place_order(method='COD')
+        Order.objects.update(status='CANCELLED')
+        seen = self.look(order)
+        self.assertEqual((seen['cancelled_text'], seen['cancelled_at']), ('Cancelled', None))
 
     def test_an_order_paid_twice_gets_both_payments_back(self):
         order = self.place_paid_order()

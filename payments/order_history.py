@@ -20,10 +20,10 @@ from orders.models import Order, OrderItem
 
 from .ledger import REAL_REFUNDS
 from .models import (
-    COD_HANDLING_FEE,
     Payment,
     PaymentAttempt,
     PaymentRefund,
+    cash_amount_for,
     handling_fee_for,
     may_be_paid,
     may_switch_to_cash,
@@ -156,7 +156,7 @@ def order_payment_answer(order: Order) -> Response:
         attempt__payment__order=order, status__in=REAL_REFUNDS,
     ).order_by('created_at', 'id')
     can_switch = may_switch_to_cash(order)
-    cost.cash_on_delivery_amount = order.total + COD_HANDLING_FEE if can_switch else None
+    cost.cash_on_delivery_amount = cash_amount_for(order) if can_switch else None
     return Response(OrderPaymentSerializer(cost).data)
 
 

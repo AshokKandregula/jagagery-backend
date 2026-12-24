@@ -207,6 +207,35 @@ class RefundThatDidNotWorkTests(StaffCancelTestCase):
         self.assertEqual(self.retry().json()['refund_due'], '427.00')
         self.assertEqual(self.sent_back(), [])
 
+    def test_a_repeat_razorpay_refuses_keeps_the_refund_open_and_is_not_repeated_at_once(self):
+        self.razorpay.error = ServerError('timeout')
+        self.cancel()
+        self.razorpay.error = None
+        self.let_a_minute_pass()
+        with self.razorpay_refuses() as send:
+            self.assertEqual(self.retry().json()['refund_due'], '427.00')
+            self.retry()
+        send.assert_called_once()
+        # The first try may still be under way, so its amount stays reserved.
+        self.assertEqual(PaymentRefund.objects.get().status, 'REQUESTED')
+
+    def test_a_cancel_also_tries_again_what_failed_before_it(self):
+        self.deliver('payment.captured', {'payment': self.razorpay.pay('order_1', 'pay_2')})
+        self.sign_in(self.staff_token)
+        with self.razorpay_refuses():
+            self.assertEqual(self.refund().status_code, 400)
+        self.cancel()
+        self.assertEqual(self.sent_back(), [42700, 42700])
+
+    def test_money_a_bank_still_holds_is_no_refund_staff_could_send(self):
+        self.sign_in()
+        self.order = self.place_order()
+        self.start(self.order)
+        self.razorpay.pay('order_2', 'pay_2', status='authorized', captured=False)
+        self.sign_in(self.staff_token)
+        seen = self.cancel().json()
+        self.assertEqual((seen['refund_state'], seen['refund_due']), ('BEING_ARRANGED', '0.00'))
+
     def test_a_refund_the_bank_returned_later_can_be_made_again(self):
         self.cancel()
         [key] = self.razorpay.refunds
@@ -332,6 +361,9 @@ class RefundedInFullTests(StaffCancelTestCase):
             ('MILL', 'Test Staff', 'REFUNDED', 'Broken in the mill'),
         )
         self.assertEqual(self.packs(), 10)
+        self.sign_in()
+        shown = self.client.get(f'/api/orders/{self.order.id}/cancellation/').json()
+        self.assertEqual(shown['cancelled_text'], 'Cancelled because it was refunded in full')
         [key] = self.razorpay.refunds
         self.deliver('refund.processed', self.razorpay.finish_refund(key))
         self.assertEqual(self.packs(), 10)

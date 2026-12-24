@@ -29,6 +29,11 @@ def handling_fee_for(order: Order) -> Decimal:
     return COD_HANDLING_FEE if is_cash else Decimal('0.00')
 
 
+def cash_amount_for(order: Order) -> Decimal:
+    """What this order costs when it is paid in cash on delivery."""
+    return order.total + COD_HANDLING_FEE
+
+
 class Payment(models.Model):
     """What one order owes, and whether it is paid."""
 

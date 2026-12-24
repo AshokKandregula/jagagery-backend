@@ -15,6 +15,7 @@ from .models import (
     Payment,
     PaymentAttempt,
     PaymentRefund,
+    cash_amount_for,
     handling_fee_for,
     may_switch_to_cash,
 )
@@ -70,10 +71,9 @@ def switch_to_cash(order: Order) -> None:
         locked.payment_method = Order.PaymentMethod.COD
         locked.payment_due_at = None
         locked.save(update_fields=['payment_method', 'payment_due_at'])
-        fee = handling_fee_for(locked)
         Payment.objects.update_or_create(order=locked, defaults={
             'provider': Payment.Provider.COD, 'status': Payment.Status.PENDING,
-            'handling_fee': fee, 'amount': locked.total + fee,
+            'handling_fee': handling_fee_for(locked), 'amount': cash_amount_for(locked),
         })
 
 
