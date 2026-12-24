@@ -100,10 +100,13 @@ class OrderHistoryTests(RazorpayTestCase):
         self.razorpay.pay('order_1', amount=100)
         self.start(order)
         self.assertEqual(self.history()['results'][0]['payment_state'], 'CHECKING_PAYMENT')
-        PaymentRefund.objects.create(
+        refund = PaymentRefund.objects.create(
             attempt=order.payment.attempts.get(), idempotency_key='all-of-it-1',
-            status='PROCESSED', amount_paise=100,
+            status='REQUESTED', amount_paise=100,
         )
+        self.assertEqual(self.history()['results'][0]['payment_state'], 'CHECKING_PAYMENT')
+        refund.status = 'PROCESSED'
+        refund.save(update_fields=['status'])
         self.assertEqual(self.history()['results'][0]['payment_state'], 'AWAITING_PAYMENT')
 
     def test_an_order_past_its_time_to_pay_says_so(self):

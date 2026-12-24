@@ -25,6 +25,9 @@ from .serializers import PaymentErrorSerializer
 PAGE_SIZE = 10
 LONGEST_ID = 18   # digits; a longer marker is damaged and is ignored
 
+# What Razorpay took on. One that failed or has no answer yet is an alert for staff.
+REAL_REFUNDS = [PaymentRefund.Status.PENDING, PaymentRefund.Status.PROCESSED]
+
 
 class OrderCost:
     """What an order costs its customer, and whether that is paid."""
@@ -58,7 +61,7 @@ def _holds_money(payment: Payment) -> bool:
             return True
         refunded_paise = sum(
             refund.amount_paise for refund in attempt.refunds.all()
-            if refund.status != PaymentRefund.Status.FAILED
+            if refund.status in REAL_REFUNDS
         )
         is_captured = attempt.status == PaymentAttempt.Status.CAPTURED
         if is_captured and attempt.amount_paise > refunded_paise:
@@ -91,6 +94,7 @@ class OrderHistoryRowSerializer(serializers.ModelSerializer):
             'id', 'code', 'created_at', 'status', 'status_display', 'payment_method', 'payment_due_at',
             'payment_state', 'payment_state_display', 'amount', 'products',
         ]
+        read_only_fields = fields
 
 
 class OrderHistoryPageSerializer(serializers.Serializer):
@@ -204,9 +208,7 @@ class OrderPaymentView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         cost = OrderCost(order)
-        # Only what Razorpay took on: staff see a failed or unconfirmed one as an alert.
         cost.refunds = PaymentRefund.objects.filter(
-            attempt__payment__order=order,
-            status__in=[PaymentRefund.Status.PENDING, PaymentRefund.Status.PROCESSED],
+            attempt__payment__order=order, status__in=REAL_REFUNDS,
         ).order_by('created_at', 'id')
         return Response(OrderPaymentSerializer(cost).data)

@@ -2448,21 +2448,26 @@ components:
           readOnly: true
         code:
           type: string
-          maxLength: 20
+          readOnly: true
         created_at:
           type: string
           format: date-time
           readOnly: true
         status:
-          $ref: '#/components/schemas/Status74dEnum'
+          allOf:
+          - $ref: '#/components/schemas/Status74dEnum'
+          readOnly: true
         status_display:
           type: string
           readOnly: true
         payment_method:
-          $ref: '#/components/schemas/PaymentMethodEnum'
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          readOnly: true
         payment_due_at:
           type: string
           format: date-time
+          readOnly: true
           nullable: true
         payment_state:
           $ref: '#/components/schemas/PaymentStateEnum'
@@ -2478,11 +2483,15 @@ components:
             $ref: '#/components/schemas/OrderHistoryProduct'
       required:
       - amount
+      - code
       - created_at
       - id
+      - payment_due_at
+      - payment_method
       - payment_state
       - payment_state_display
       - products
+      - status
       - status_display
     OrderItemInput:
       type: object
