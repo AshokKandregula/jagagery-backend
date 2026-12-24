@@ -14,3 +14,6 @@ class OrderAdminTaxSnapshotTests(SimpleTestCase):
 
     def test_order_tax_is_read_only(self):
         self.assertIn('tax', admin.site._registry[Order].readonly_fields)
+
+    def test_the_key_that_prevents_a_second_order_is_read_only(self):
+        self.assertIn('request_key', admin.site._registry[Order].readonly_fields)
