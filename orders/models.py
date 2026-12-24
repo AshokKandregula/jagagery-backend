@@ -122,6 +122,9 @@ class Order(models.Model):
     # Set while an online order is unpaid: the customer must start paying before this.
     # Empty once paid or cancelled, for cash on delivery, and for orders older than this field.
     payment_due_at = models.DateTimeField(null=True, blank=True)
+    # When staff marked it delivered: the day its cash counts as a sale. Empty for orders
+    # delivered before this was kept.
+    delivered_at = models.DateTimeField(null=True, blank=True)
 
     objects = OrderQuerySet.as_manager()
 

@@ -951,6 +951,91 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/staff/customers/{customer_id}/:
+    get:
+      operationId: api_staff_customers_retrieve
+      description: Show one customer with their orders, addresses and totals.
+      parameters:
+      - in: path
+        name: customer_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCustomer'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+  /api/staff/customers/search/:
+    post:
+      operationId: api_staff_customers_search_create
+      description: Find customers by name, phone or order number. Changes nothing.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffCustomerSearch'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffCustomerSearch'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffCustomerSearch'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCustomerPage'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCustomerSearchError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
   /api/staff/dashboard/:
     get:
       operationId: api_staff_dashboard_retrieve
@@ -1828,6 +1913,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/Product'
           description: ''
+    patch:
+      operationId: api_staff_products_partial_update
+      description: Correct a product and its packs. A pack without an id is added;
+        none is removed.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductEdit'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductEdit'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductEdit'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductCreateError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
   /api/staff/products/{id}/gst-rate/:
     patch:
       operationId: api_staff_products_gst_rate_partial_update
@@ -1956,6 +2093,181 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Product'
+          description: ''
+  /api/staff/sales/:
+    get:
+      operationId: api_staff_sales_retrieve
+      description: Add up the sales of a period in Indian days, next to the period
+        before.
+      parameters:
+      - in: query
+        name: first_day
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: group
+        schema:
+          enum:
+          - day
+          - week
+          - month
+          type: string
+          minLength: 1
+        description: |-
+          What one bar of the chart covers. Chosen by the length when left out.
+
+          * `day` - day
+          * `week` - week
+          * `month` - month
+      - in: query
+        name: last_day
+        schema:
+          type: string
+          format: date
+        description: At most 366 days in all.
+      - in: query
+        name: period
+        schema:
+          enum:
+          - today
+          - week
+          - month
+          - custom
+          type: string
+          default: today
+          minLength: 1
+        description: |-
+          A week starts on Monday. `custom` needs both dates.
+
+          * `today` - today
+          * `week` - week
+          * `month` - month
+          * `custom` - custom
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffSales'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffSalesError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+  /api/staff/sales/orders/:
+    get:
+      operationId: api_staff_sales_orders_retrieve
+      description: List the orders behind one number of the sales page, newest first.
+      parameters:
+      - in: query
+        name: first_day
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: last_day
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: set
+        schema:
+          enum:
+          - TOTAL
+          - ORDERS
+          - CASH
+          - UPI
+          - CARD
+          - NETBANKING
+          - OTHER_ONLINE
+          - REFUNDS
+          - CASH_TO_COLLECT
+          - CASH_UNDATED
+          - OUTSIDE_PAID
+          - OUTSIDE_GIVEN_BACK
+          - CUSTOMERS
+          - NEW_CUSTOMERS
+          - PENDING
+          - PACKED
+          - SHIPPED
+          - DELIVERED
+          - CANCELLED
+          type: string
+          minLength: 1
+        description: |-
+          CASH_UNDATED does not look at the dates.
+
+          * `TOTAL` - TOTAL
+          * `ORDERS` - ORDERS
+          * `CASH` - CASH
+          * `UPI` - UPI
+          * `CARD` - CARD
+          * `NETBANKING` - NETBANKING
+          * `OTHER_ONLINE` - OTHER_ONLINE
+          * `REFUNDS` - REFUNDS
+          * `CASH_TO_COLLECT` - CASH_TO_COLLECT
+          * `CASH_UNDATED` - CASH_UNDATED
+          * `OUTSIDE_PAID` - OUTSIDE_PAID
+          * `OUTSIDE_GIVEN_BACK` - OUTSIDE_GIVEN_BACK
+          * `CUSTOMERS` - CUSTOMERS
+          * `NEW_CUSTOMERS` - NEW_CUSTOMERS
+          * `PENDING` - PENDING
+          * `PACKED` - PACKED
+          * `SHIPPED` - SHIPPED
+          * `DELIVERED` - DELIVERED
+          * `CANCELLED` - CANCELLED
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffSalesOrders'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffSalesError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
           description: ''
   /api/staff/wholesale-quotes/:
     get:
@@ -2759,6 +3071,29 @@ components:
         farms:
           type: string
           maxLength: 255
+    PatchedStaffProductEdit:
+      type: object
+      description: The parts of a product staff can correct. Packs that are left out
+        stay as they are.
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        subtitle:
+          type: string
+          maxLength: 180
+        description:
+          type: string
+        gst_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,2}(?:\.\d{0,2})?$
+          description: GST charged on top of the price, as a percentage from 0 to
+            28.
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffPackEdit'
     PatchedStaffProductionStep:
       type: object
       description: One stop in the lot's making (the cane -> block log).
@@ -3085,6 +3420,16 @@ components:
           $ref: '#/components/schemas/OutcomeEnum'
       required:
       - outcome
+    SortEnum:
+      enum:
+      - NEWEST
+      - LAST_ORDER
+      - SPENT
+      type: string
+      description: |-
+        * `NEWEST` - NEWEST
+        * `LAST_ORDER` - LAST_ORDER
+        * `SPENT` - SPENT
     StaffAuthResponse:
       type: object
       description: Shared success envelope returned by staff signup and sign-in.
@@ -3177,6 +3522,212 @@ components:
       required:
       - code
       - id
+    StaffCustomer:
+      type: object
+      description: Everything staff may see about one customer.
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        phone:
+          type: string
+        joined_at:
+          type: string
+          format: date-time
+        consents:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffCustomerConsent'
+        totals:
+          $ref: '#/components/schemas/StaffCustomerTotals'
+        saved_addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Address'
+        order_addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffOrderAddress'
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffCustomerOrder'
+      required:
+      - consents
+      - id
+      - joined_at
+      - name
+      - order_addresses
+      - orders
+      - phone
+      - saved_addresses
+      - totals
+    StaffCustomerConsent:
+      type: object
+      description: The latest answer to one consent question.
+      properties:
+        purpose:
+          type: string
+        purpose_display:
+          type: string
+        granted:
+          type: boolean
+        answered_at:
+          type: string
+          format: date-time
+      required:
+      - answered_at
+      - granted
+      - purpose
+      - purpose_display
+    StaffCustomerOrder:
+      type: object
+      description: One order of the customer.
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          description: What it costs, with any cash fee.
+        payment_method_display:
+          type: string
+        payment_display:
+          type: string
+          description: Paid, Paid, partly refunded, Refunded, To collect, Not paid,
+            Not charged
+        status:
+          type: string
+        status_display:
+          type: string
+      required:
+      - amount
+      - code
+      - created_at
+      - id
+      - payment_display
+      - payment_method_display
+      - status
+      - status_display
+    StaffCustomerPage:
+      type: object
+      description: One page of customers.
+      properties:
+        count:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffCustomerRow'
+      required:
+      - count
+      - page
+      - page_size
+      - results
+    StaffCustomerRow:
+      type: object
+      description: One customer in the list, without the full phone number.
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          description: Empty until the first order.
+        phone_last4:
+          type: string
+        city:
+          type: string
+          description: Where the latest order went.
+        joined_at:
+          type: string
+          format: date-time
+        orders:
+          type: integer
+          description: Neither cancelled nor waiting for payment.
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          description: Paid online or in cash on delivery, not cancelled, minus refunds.
+        last_order_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - city
+      - id
+      - joined_at
+      - last_order_at
+      - name
+      - orders
+      - phone_last4
+      - spent
+    StaffCustomerSearch:
+      type: object
+      description: What to look for.
+      properties:
+        search:
+          type: string
+          default: ''
+          description: A part of a name, a phone or an order number. Empty lists everyone.
+          maxLength: 120
+        sort:
+          allOf:
+          - $ref: '#/components/schemas/SortEnum'
+          default: NEWEST
+        page:
+          type: integer
+          maximum: 100000
+          minimum: 1
+          default: 1
+    StaffCustomerSearchError:
+      type: object
+      description: What is wrong with the question.
+      properties:
+        search:
+          type: array
+          items:
+            type: string
+        sort:
+          type: array
+          items:
+            type: string
+        page:
+          type: array
+          items:
+            type: string
+    StaffCustomerTotals:
+      type: object
+      description: A customer in numbers.
+      properties:
+        orders:
+          type: integer
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        cancelled_orders:
+          type: integer
+        refunded:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+      required:
+      - cancelled_orders
+      - orders
+      - refunded
+      - spent
     StaffDashboard:
       type: object
       properties:
@@ -3528,6 +4079,29 @@ components:
       - purity_note
       - remaining_kg
       - status
+    StaffOrderAddress:
+      type: object
+      description: An address an order went to.
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        line:
+          type: string
+        city:
+          type: string
+        pincode:
+          type: string
+        state:
+          type: string
+      required:
+      - city
+      - line
+      - name
+      - phone
+      - pincode
+      - state
     StaffOrderStatus:
       type: object
       description: |-
@@ -3540,6 +4114,44 @@ components:
           $ref: '#/components/schemas/Status74dEnum'
       required:
       - status
+    StaffPackEdit:
+      type: object
+      description: 'One pack: with an id it is changed, without one it is added.'
+      properties:
+        id:
+          type: integer
+        sku:
+          type: string
+          nullable: true
+          description: Optional unique code; whitespace-only values are stored as
+            null.
+          maxLength: 30
+        form:
+          $ref: '#/components/schemas/FormEnum'
+        pack_size_grams:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          description: Whole grams from 1 to the database integer limit.
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          description: Positive selling price with at most two decimal places.
+        mrp:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          description: Positive MRP with at most two decimals; must be at least price.
+        is_sample:
+          type: boolean
+        is_active:
+          type: boolean
+      required:
+      - form
+      - mrp
+      - pack_size_grams
+      - price
     StaffProductCreate:
       type: object
       description: Create a draft product and its required initial variants as one
@@ -3769,6 +4381,241 @@ components:
         * `PENDING` - Pending
         * `PROCESSED` - Processed
         * `FAILED` - Failed
+    StaffSales:
+      type: object
+      description: The sales page. The payment types minus the refunds are the total
+        sales.
+      properties:
+        group:
+          type: string
+        current:
+          $ref: '#/components/schemas/StaffSalesSummary'
+        previous:
+          $ref: '#/components/schemas/StaffSalesSummary'
+        payment_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffSalesPaymentType'
+        refunds:
+          $ref: '#/components/schemas/StaffSalesAmount'
+        cash_to_collect:
+          $ref: '#/components/schemas/StaffSalesAmount'
+        outside_sales:
+          $ref: '#/components/schemas/StaffSalesOutside'
+        undated_cash:
+          $ref: '#/components/schemas/StaffSalesAmount'
+        chart:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffSalesBar'
+        statuses:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffSalesStatus'
+      required:
+      - cash_to_collect
+      - chart
+      - current
+      - group
+      - outside_sales
+      - payment_types
+      - previous
+      - refunds
+      - statuses
+      - undated_cash
+    StaffSalesAmount:
+      type: object
+      description: How many, and how much. For refunds `orders` counts the refunds.
+      properties:
+        orders:
+          type: integer
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+      required:
+      - amount
+      - orders
+    StaffSalesBar:
+      type: object
+      description: One bar of the chart; refunds are taken off.
+      properties:
+        orders:
+          type: integer
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        first_day:
+          type: string
+          format: date
+        last_day:
+          type: string
+          format: date
+      required:
+      - amount
+      - first_day
+      - last_day
+      - orders
+    StaffSalesError:
+      type: object
+      description: What is wrong with the question.
+      properties:
+        period:
+          type: array
+          items:
+            type: string
+        first_day:
+          type: array
+          items:
+            type: string
+        last_day:
+          type: array
+          items:
+            type: string
+        group:
+          type: array
+          items:
+            type: string
+        set:
+          type: array
+          items:
+            type: string
+    StaffSalesOrder:
+      type: object
+      description: One order, or one refund, behind a number.
+      properties:
+        order:
+          type: integer
+        code:
+          type: string
+        customer_name:
+          type: string
+        happened_at:
+          type: string
+          format: date-time
+        kind:
+          type: string
+          description: SALE, REFUND, TO_COLLECT, OUTSIDE or PLACED
+        status:
+          type: string
+        status_display:
+          type: string
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+      required:
+      - amount
+      - code
+      - customer_name
+      - happened_at
+      - kind
+      - order
+      - status
+      - status_display
+    StaffSalesOrders:
+      type: object
+      description: 'The rows behind one number: the newest 500, with the count and
+        amount of all.'
+      properties:
+        count:
+          type: integer
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffSalesOrder'
+      required:
+      - amount
+      - count
+      - rows
+    StaffSalesOutside:
+      type: object
+      description: 'Money Razorpay handled that is not in sales: orders cancelled
+        later, or paid twice.'
+      properties:
+        paid:
+          $ref: '#/components/schemas/StaffSalesAmount'
+        given_back:
+          $ref: '#/components/schemas/StaffSalesAmount'
+      required:
+      - given_back
+      - paid
+    StaffSalesPaymentType:
+      type: object
+      description: Sales paid one way.
+      properties:
+        orders:
+          type: integer
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        type:
+          type: string
+          description: CASH, UPI, CARD, NETBANKING, OTHER_ONLINE
+      required:
+      - amount
+      - orders
+      - type
+    StaffSalesStatus:
+      type: object
+      description: Orders placed in the period that are in one status now.
+      properties:
+        status:
+          type: string
+        status_display:
+          type: string
+        orders:
+          type: integer
+      required:
+      - orders
+      - status
+      - status_display
+    StaffSalesSummary:
+      type: object
+      description: The headline numbers of one period.
+      properties:
+        first_day:
+          type: string
+          format: date
+        last_day:
+          type: string
+          format: date
+        total_sales:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          description: What customers paid, with GST and shipping, minus refunds.
+        orders:
+          type: integer
+        average_order:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          description: Before refunds, which can belong to older orders.
+        gst:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          description: GST charged on these orders, before refunds.
+        customers:
+          type: integer
+        new_customers:
+          type: integer
+      required:
+      - average_order
+      - customers
+      - first_day
+      - gst
+      - last_day
+      - new_customers
+      - orders
+      - total_sales
     StaffSignup:
       type: object
       description: Validate and safely create the first mill-operator account.

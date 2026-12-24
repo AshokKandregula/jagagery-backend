@@ -3,6 +3,8 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .customer_views import StaffCustomerSearchView, StaffCustomerView
+from .sales_views import StaffSalesOrdersView, StaffSalesView
 from .views import (
     StaffBatchViewSet,
     StaffCouponViewSet,
@@ -35,5 +37,11 @@ urlpatterns = [
     path('auth/login/', StaffLoginView.as_view(), name='staff-login'),
     path('auth/me/', StaffMeView.as_view(), name='staff-me'),
     path('dashboard/', StaffDashboardView.as_view(), name='staff-dashboard'),
+    path('sales/', StaffSalesView.as_view(), name='staff-sales'),
+    path('sales/orders/', StaffSalesOrdersView.as_view(), name='staff-sales-orders'),
+    path(
+        'customers/search/', StaffCustomerSearchView.as_view(), name='staff-customer-search',
+    ),
+    path('customers/<int:customer_id>/', StaffCustomerView.as_view(), name='staff-customer'),
     *router.urls,
 ]
