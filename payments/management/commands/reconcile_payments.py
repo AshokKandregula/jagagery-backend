@@ -1,12 +1,15 @@
 """Find payments we never heard about, and release online orders nobody paid.
 
-Schedule it every five to ten minutes. Safe to run twice, and at the same time.
+Schedule it every five to ten minutes, or let it repeat itself with --every. A second
+check started while one is running does nothing.
 """
 
 import logging
+import time
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import connection
 from django.db.models import Q
 from django.utils import timezone
 
@@ -15,6 +18,7 @@ from payments.attention import payments_needing_attention
 from payments.gateway import GatewayError
 from payments.ledger import ask_razorpay, release_unpaid_order
 from payments.models import Payment, PaymentAttempt, PaymentRefund
+from payments.reconcile_watch import only_run, record_finished_run
 from payments.refunds import follow_up_refunds
 
 logger = logging.getLogger(__name__)
@@ -24,18 +28,56 @@ logger = logging.getLogger(__name__)
 WATCH_AFTER_ORDER = timedelta(days=1)
 # A second window left open can still charge the customer again after the order is paid.
 WATCH_AFTER_PAID = timedelta(hours=1)
+# Slower than this and two missed checks would already count as late (reconcile_watch.LATE_AFTER).
+SLOWEST_PACE_MINUTES = 10
 
 
 class Command(BaseCommand):
     help = 'Ask Razorpay about unpaid online orders, then cancel those past their time.'
 
-    def handle(self, *args, **options):
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--every', type=int, metavar='MINUTES',
+            help='Keep running and check this often, for a host without a scheduler.',
+        )
+
+    def handle(self, *args, every=None, **options):
+        if every is None:
+            self._check_alone()
+            return
+        if not 1 <= every <= SLOWEST_PACE_MINUTES:
+            raise CommandError(f'--every must be between 1 and {SLOWEST_PACE_MINUTES} minutes.')
+        while True:
+            self._check_and_carry_on()
+            time.sleep(every * 60)
+
+    def _check_and_carry_on(self):
+        """One check of many. Whatever goes wrong is reported, and the next one still runs."""
+        try:
+            self._check_alone()
+        except CommandError as exc:
+            self.stderr.write(str(exc))
+        except Exception:
+            logger.exception('A payment check crashed. The next one runs as planned.')
+        finally:
+            connection.close()   # a broken connection must not reach the next check
+
+    def _check_alone(self):
+        with only_run(connection) as is_ours:
+            if is_ours:
+                self._check()
+            else:
+                self.stdout.write(
+                    'Another payment check is still running, so this one did nothing.')
+
+    def _check(self):
         unchecked = [
             order.code for order in self._orders_to_check() if not self._settle(order)
         ]
         unchecked += self._follow_up_refunds()
         for order, problem in payments_needing_attention():
             self.stdout.write(f'{order.code} {problem}')
+        record_finished_run()
         if unchecked:
             raise CommandError(f'Razorpay could not be asked about: {", ".join(unchecked)}.')
 
