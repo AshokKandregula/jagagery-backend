@@ -18,17 +18,22 @@ from .serializers import StaffDetailSerializer
 from .views import StaffAuthMixin
 
 MOST_DAYS = 366
+FIRST_YEAR, LAST_YEAR = 2020, 2100   # the shop is younger, and no date sum can overflow
 NUMBERS = [
     'TOTAL', 'ORDERS', *PAYMENT_TYPES, 'REFUNDS', 'CASH_TO_COLLECT', 'CASH_UNDATED',
     'OUTSIDE_PAID', 'OUTSIDE_GIVEN_BACK', 'CUSTOMERS', 'NEW_CUSTOMERS', *Order.Status.values,
 ]
 
 
-def money_field():
-    return serializers.DecimalField(max_digits=14, decimal_places=2)
+def money_field(**kwargs):
+    return serializers.DecimalField(max_digits=14, decimal_places=2, **kwargs)
 
 
 def check_dates(first_day, last_day):
+    if first_day.year < FIRST_YEAR or last_day.year > LAST_YEAR:
+        raise serializers.ValidationError({
+            'first_day': [f'Choose dates from {FIRST_YEAR} to {LAST_YEAR}.'],
+        })
     if last_day < first_day:
         raise serializers.ValidationError({
             'last_day': ['Must be on or after the first day.'],
@@ -79,16 +84,12 @@ class StaffSalesSummarySerializer(serializers.Serializer):
 
     first_day = serializers.DateField()
     last_day = serializers.DateField()
-    total_sales = serializers.DecimalField(
-        max_digits=14, decimal_places=2,
+    total_sales = money_field(
         help_text='What customers paid, with GST and shipping, minus refunds.',
     )
     orders = serializers.IntegerField()
-    average_order = money_field()
-    gst = serializers.DecimalField(
-        max_digits=14, decimal_places=2,
-        help_text='GST charged on these orders, before refunds.',
-    )
+    average_order = money_field(help_text='Before refunds, which can belong to older orders.')
+    gst = money_field(help_text='GST charged on these orders, before refunds.')
     customers = serializers.IntegerField()
     new_customers = serializers.IntegerField()
 

@@ -6,7 +6,7 @@ cannot disagree.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -30,18 +30,19 @@ from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
 from orders.models import Order
+from orders.tax import PAISA
 from payments.models import COD_HANDLING_FEE, Payment, PaymentAttempt, PaymentRefund
 from payments.paise import from_paise
 
 from .periods import ONE_DAY, Period, buckets, previous_period
 
-PAISA = Decimal('0.01')
 # The most rows sent for one number; the count and the amount still cover them all.
 MOST_ROWS = 500
 
 CASH, UPI, CARD, NETBANKING, OTHER_ONLINE = PAYMENT_TYPES = (
     'CASH', 'UPI', 'CARD', 'NETBANKING', 'OTHER_ONLINE',
 )
+RUPEES = DecimalField(max_digits=12, decimal_places=2)
 NOT_DELIVERED = [Order.Status.PENDING, Order.Status.PACKED, Order.Status.SHIPPED]
 
 _PAID_THE_ORDER = Q(
@@ -65,8 +66,7 @@ class Source:
         return self.where(at__gte=start, at__lt=end)
 
     def where(self, *conditions, **filters) -> 'Source':
-        rows = self.rows.filter(*conditions, **filters)
-        return Source(rows, self.kind, self.order, self.in_paise, self.sign)
+        return replace(self, rows=self.rows.filter(*conditions, **filters))
 
     def rupees(self, money) -> Decimal:
         """A sum or an amount as the database gave it, signed, in rupees."""
@@ -120,13 +120,20 @@ def online_sales() -> Source:
 
 
 def _cash_orders() -> QuerySet:
-    """Cash orders with what the courier collects. Without a payment row, that is what one
-    would say: the total and the fee."""
-    return Order.objects.filter(payment_method=Order.PaymentMethod.COD).annotate(
+    """Orders paid in cash, with what the courier collects. The payment decides, not the method
+    on the order, so no order is both cash and online. Without a payment row the amount is what
+    one would say: the total and the fee."""
+    paid_online = Q(
+        payment__provider=Payment.Provider.RAZORPAY, payment__status=Payment.Status.PAID,
+    )
+    is_cash = (
+        Q(payment__provider=Payment.Provider.COD)
+        | Q(payment_method=Order.PaymentMethod.COD)
+    )
+    return Order.objects.filter(is_cash).exclude(paid_online).annotate(
         type=Value(CASH, output_field=CharField()),
         money=Coalesce(
-            F('payment__amount'), F('total') + COD_HANDLING_FEE,
-            output_field=DecimalField(max_digits=12, decimal_places=2),
+            F('payment__amount'), F('total') + COD_HANDLING_FEE, output_field=RUPEES,
         ),
     )
 
@@ -150,7 +157,12 @@ def cash_to_collect() -> Source:
 def _refunds(of_a_sale: bool) -> Source:
     attempts = PaymentAttempt.objects.filter(_PAID_A_SALE, pk=OuterRef('attempt'))
     paid_a_sale = Exists(attempts)
-    rows = PaymentRefund.objects.not_failed().filter(paid_a_sale if of_a_sale else ~paid_a_sale)
+    # One that was only requested has not reached Razorpay yet: no money has moved.
+    rows = (
+        PaymentRefund.objects
+        .filter(status__in=[PaymentRefund.Status.PENDING, PaymentRefund.Status.PROCESSED])
+        .filter(paid_a_sale if of_a_sale else ~paid_a_sale)
+    )
     return Source(
         rows.annotate(at=F('created_at'), money=F('amount_paise')),
         'REFUND', order='attempt__payment__order__', in_paise=True, sign=-1,
@@ -173,7 +185,8 @@ def paid_outside() -> Source:
         PaymentAttempt.objects.filter(status=PaymentAttempt.Status.CAPTURED)
         .exclude(_PAID_A_SALE)
         .annotate(
-            at=Case(When(_PAID_THE_ORDER, then=F('payment__paid_at')), default=F('created_at')),
+            # A captured try never changes again, so its last change is when it was captured.
+            at=Case(When(_PAID_THE_ORDER, then=F('payment__paid_at')), default=F('updated_at')),
             money=F('amount_paise'),
         )
     )
@@ -183,7 +196,8 @@ def paid_outside() -> Source:
 def placed_orders(*statuses) -> Source:
     """Orders placed, whatever was paid. One waiting for its payment is not placed yet."""
     rows = Order.objects.for_the_mill().filter(status__in=statuses or Order.Status.values)
-    return Source(rows.annotate(at=F('created_at'), money=F('total')), 'PLACED')
+    charged = Coalesce(F('payment__amount'), F('total'), output_field=RUPEES)
+    return Source(rows.annotate(at=F('created_at'), money=charged), 'PLACED')
 
 
 def _bought() -> Source:
@@ -235,7 +249,6 @@ def sales_report(kind: str, period: Period, group: str) -> dict:
     days = _sales_by_day(Period(before.first_day, period.last_day))
     placed = placed_orders().within(period).rows.order_by()
     by_status = dict(placed.values_list('status').annotate(Count('pk')))
-    refunded = [day for day in days if day['type'] is None and day['day'] in period]
     return {
         'group': group,
         'current': _summary(days, period),
@@ -245,10 +258,7 @@ def sales_report(kind: str, period: Period, group: str) -> dict:
                                      if day['type'] == name and day['day'] in period)}
             for name in PAYMENT_TYPES
         ],
-        'refunds': {
-            'orders': sum(day['orders'] for day in refunded),
-            'amount': -sum((day['amount'] for day in refunded), Decimal('0.00')),
-        },
+        'refunds': _unsigned(refunds().within(period).total()),
         'cash_to_collect': cash_to_collect().within(period).total(),
         'outside_sales': {
             'paid': paid_outside().within(period).total(),
@@ -303,9 +313,10 @@ def _add_up(days) -> dict:
 def _summary(days: list[dict], period: Period) -> dict:
     inside = [day for day in days if day['day'] in period]
     total = _add_up(inside)
+    sold = _add_up(day for day in inside if day['type'] is not None)
     average = Decimal('0.00')
-    if total['orders']:
-        average = (total['amount'] / total['orders']).quantize(PAISA, rounding=ROUND_HALF_UP)
+    if sold['orders']:
+        average = (sold['amount'] / sold['orders']).quantize(PAISA, rounding=ROUND_HALF_UP)
     return {
         'first_day': period.first_day, 'last_day': period.last_day,
         'total_sales': total['amount'], 'orders': total['orders'], 'average_order': average,

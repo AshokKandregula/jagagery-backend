@@ -55,7 +55,7 @@ def capture(payment, amount, method='upi', at=None):
         amount_paise=int(Decimal(amount) * 100), status='CAPTURED', method=method,
     )
     if at is not None:
-        PaymentAttempt.objects.filter(pk=attempt.pk).update(created_at=at)
+        PaymentAttempt.objects.filter(pk=attempt.pk).update(updated_at=at)
     return attempt
 
 
@@ -191,7 +191,10 @@ class WhatCountsTests(SalesTestCase):
 
     def test_money_paid_twice_is_no_sale_and_its_return_is_no_refund_of_one(self):
         order = make_paid_order(self.customer)
-        refund(capture(order.payment, '427.00', at=in_india(DAY)), '427.00')
+        extra = capture(order.payment, '427.00', at=in_india(DAY))
+        # The try began the day before; the money was taken today.
+        PaymentAttempt.objects.filter(pk=extra.pk).update(created_at=in_india(YESTERDAY))
+        refund(extra, '427.00')
 
         sales = self.sales()
 
@@ -205,6 +208,7 @@ class WhatCountsTests(SalesTestCase):
         order = make_paid_order(self.customer, paid=YESTERDAY)
         attempt = order.payment.attempts.get()
         refund(attempt, '100.10')
+        refund(attempt, '20.00', status='REQUESTED')   # Razorpay has not confirmed it
         refund(attempt, '50.00', status='FAILED')
 
         sales = self.sales()
@@ -222,6 +226,19 @@ class WhatCountsTests(SalesTestCase):
         self.assertEqual(sales['undated_cash'], {'orders': 1, 'amount': '452.00'})
         self.assertEqual(sales['current']['total_sales'], '0.00')
         self.assertEqual(self.orders('CASH_UNDATED')['amount'], '452.00')
+
+    def test_an_order_paid_online_and_changed_to_cash_later_counts_once(self):
+        order = make_paid_order(self.customer)
+        order.payment_method = 'COD'
+        order.status, order.delivered_at = 'DELIVERED', in_india(DAY)
+        order.save()
+
+        self.assertEqual(self.sales()['current']['total_sales'], '427.00')
+
+    def test_a_cash_order_changed_to_another_method_later_still_counts_as_cash(self):
+        make_cash_order(self.customer, delivered=DAY, payment_method='UPI')
+
+        self.assertEqual(self.by_type(self.sales())['CASH'], (1, '452.00'))
 
     def test_marking_an_order_delivered_makes_its_cash_a_sale(self):
         order = make_cash_order(self.customer, placed=YESTERDAY, status='SHIPPED')
@@ -351,6 +368,15 @@ class SalesPageTests(SalesTestCase):
 
         self.assertEqual(self.sales()['current']['average_order'], '10.00')
 
+    def test_a_refund_of_an_older_order_does_not_lower_the_average(self):
+        old = make_paid_order(self.customer, '1000.00', paid=YESTERDAY)
+        refund(old.payment.attempts.get(), '1000.00')
+        make_paid_order(self.customer, '100.00')
+
+        current = self.sales()['current']
+
+        self.assertEqual((current['total_sales'], current['average_order']), ('-900.00', '100.00'))
+
     def test_a_period_without_sales_is_all_zeros_with_a_bar_for_each_day(self):
         sales = self.sales(period='week')
 
@@ -382,6 +408,10 @@ class SalesPageTests(SalesTestCase):
              {'last_day': ['Must be on or after the first day.']}),
             ({'period': 'custom', 'first_day': '2025-01-01', 'last_day': '2026-06-01'},
              {'last_day': ['Choose at most 366 days.']}),
+            ({'period': 'custom', 'first_day': '0001-01-01', 'last_day': '0001-01-01'},
+             {'first_day': ['Choose dates from 2020 to 2100.']}),
+            ({'period': 'custom', 'first_day': '9999-12-31', 'last_day': '9999-12-31'},
+             {'first_day': ['Choose dates from 2020 to 2100.']}),
         ):
             with self.subTest(query=query):
                 response = self.client.get('/api/staff/sales/', query)
@@ -391,9 +421,9 @@ class SalesPageTests(SalesTestCase):
     def test_a_longer_period_asks_the_database_no_more_questions(self):
         self.fill_a_month()
 
-        with self.assertNumQueries(13):   # one of them reads the staff token
+        with self.assertNumQueries(14):   # one of them reads the staff token
             self.sales()
-        with self.assertNumQueries(13):
+        with self.assertNumQueries(14):
             self.sales(period='custom', first_day='2025-06-18', last_day='2026-06-17')
 
 
