@@ -38,6 +38,7 @@ from payments.refunds import refund_order
 from .authentication import StaffTokenAuthentication
 from .models import StaffSignupGate, StaffToken
 from .permissions import IsStaff
+from .product_edit import StaffProductEditSerializer, edit_product
 from .serializers import (
     StaffAuthResponseSerializer,
     StaffBatchSerializer,
@@ -377,6 +378,22 @@ class StaffProductViewSet(mixins.ListModelMixin,
             ProductSerializer(product).data,
             status=status.HTTP_201_CREATED,
         )
+
+    @extend_schema(
+        request=StaffProductEditSerializer,
+        responses={
+            200: ProductSerializer,
+            400: StaffProductCreateErrorSerializer,
+            401: StaffDetailSerializer,
+            403: StaffDetailSerializer,
+        },
+    )
+    def partial_update(self, request, pk=None):
+        """Correct a product and its packs. A pack without an id is added; none is removed."""
+        product = self.get_object()
+        edit_product(product, request.data)
+        refreshed = self.get_queryset().get(pk=product.pk)
+        return Response(ProductSerializer(refreshed).data)
 
     @action(detail=True, methods=['post'])
     def publish(self, request, pk=None):

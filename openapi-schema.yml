@@ -1913,6 +1913,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/Product'
           description: ''
+    patch:
+      operationId: api_staff_products_partial_update
+      description: Correct a product and its packs. A pack without an id is added;
+        none is removed.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this product.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductEdit'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductEdit'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffProductEdit'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductCreateError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
   /api/staff/products/{id}/gst-rate/:
     patch:
       operationId: api_staff_products_gst_rate_partial_update
@@ -3019,6 +3071,29 @@ components:
         farms:
           type: string
           maxLength: 255
+    PatchedStaffProductEdit:
+      type: object
+      description: The parts of a product staff can correct. Packs that are left out
+        stay as they are.
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        subtitle:
+          type: string
+          maxLength: 180
+        description:
+          type: string
+        gst_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,2}(?:\.\d{0,2})?$
+          description: GST charged on top of the price, as a percentage from 0 to
+            28.
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffPackEdit'
     PatchedStaffProductionStep:
       type: object
       description: One stop in the lot's making (the cane -> block log).
@@ -4039,6 +4114,44 @@ components:
           $ref: '#/components/schemas/Status74dEnum'
       required:
       - status
+    StaffPackEdit:
+      type: object
+      description: 'One pack: with an id it is changed, without one it is added.'
+      properties:
+        id:
+          type: integer
+        sku:
+          type: string
+          nullable: true
+          description: Optional unique code; whitespace-only values are stored as
+            null.
+          maxLength: 30
+        form:
+          $ref: '#/components/schemas/FormEnum'
+        pack_size_grams:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          description: Whole grams from 1 to the database integer limit.
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          description: Positive selling price with at most two decimal places.
+        mrp:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          description: Positive MRP with at most two decimals; must be at least price.
+        is_sample:
+          type: boolean
+        is_active:
+          type: boolean
+      required:
+      - form
+      - mrp
+      - pack_size_grams
+      - price
     StaffProductCreate:
       type: object
       description: Create a draft product and its required initial variants as one
