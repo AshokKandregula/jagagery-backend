@@ -7,7 +7,9 @@ from django.db.models import TextChoices
 
 class PaymentState(TextChoices):
     PAID = 'PAID', 'Paid'
+    CHECKING_PAYMENT = 'CHECKING_PAYMENT', 'Your payment is being checked'
     AWAITING_PAYMENT = 'AWAITING_PAYMENT', 'Not paid yet'
+    PAYMENT_EXPIRED = 'PAYMENT_EXPIRED', 'The time to pay has passed'
     DUE_ON_DELIVERY = 'DUE_ON_DELIVERY', 'To pay in cash on delivery'
     PAID_ON_DELIVERY = 'PAID_ON_DELIVERY', 'Paid in cash on delivery'
     NOT_PAID = 'NOT_PAID', 'Not paid'
@@ -19,15 +21,17 @@ class RefundState(TextChoices):
 
 
 def payment_state(
-    *, is_paid: bool, is_cash: bool, order_status: str, is_awaiting_payment: bool, amount: Decimal,
+    *, amount: Decimal, is_paid: bool, is_cash: bool, holds_money: bool,
+    is_unpaid_online: bool, may_be_paid: bool, is_cancelled: bool, is_delivered: bool,
 ) -> PaymentState:
     if is_paid or amount == 0:
         return PaymentState.PAID
-    if is_awaiting_payment:
-        return PaymentState.AWAITING_PAYMENT
-    if not is_cash or order_status == 'CANCELLED':
+    # The bank holds the money, or it arrived and does not match: never ask to pay again.
+    if holds_money:
+        return PaymentState.CHECKING_PAYMENT
+    if is_unpaid_online:
+        return PaymentState.AWAITING_PAYMENT if may_be_paid else PaymentState.PAYMENT_EXPIRED
+    if not is_cash or is_cancelled:
         return PaymentState.NOT_PAID
     # The courier hands over the parcel against the cash; nothing records the cash itself.
-    if order_status == 'DELIVERED':
-        return PaymentState.PAID_ON_DELIVERY
-    return PaymentState.DUE_ON_DELIVERY
+    return PaymentState.PAID_ON_DELIVERY if is_delivered else PaymentState.DUE_ON_DELIVERY

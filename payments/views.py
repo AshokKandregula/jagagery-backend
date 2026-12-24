@@ -22,7 +22,7 @@ from orders.models import Order
 
 from . import gateway
 from .ledger import PaymentRefused, confirm_payment, start_online_payment
-from .models import COD_HANDLING_FEE, Payment
+from .models import Payment, handling_fee_for
 from .serializers import (
     PaymentConfirmSerializer,
     PaymentCreateSerializer,
@@ -96,9 +96,10 @@ class PaymentViewSet(viewsets.GenericViewSet):
         is_new = not Payment.objects.filter(order=order).exists()
         if order.payment_method == Order.PaymentMethod.COD:
             # Asked twice when the first answer was lost: the same payment, one fee.
+            fee = handling_fee_for(order)
             payment, _ = Payment.objects.get_or_create(order=order, defaults={
-                'provider': Payment.Provider.COD, 'handling_fee': COD_HANDLING_FEE,
-                'amount': order.total + COD_HANDLING_FEE,
+                'provider': Payment.Provider.COD, 'handling_fee': fee,
+                'amount': order.total + fee,
             })
         else:
             if is_new and order.total > 0 and not gateway.is_configured():

@@ -2404,6 +2404,7 @@ components:
       - items
     OrderHistoryPage:
       type: object
+      description: A page of past orders, and where the next one starts.
       properties:
         results:
           type: array
@@ -2419,6 +2420,7 @@ components:
       - results
     OrderHistoryProduct:
       type: object
+      description: One product and pack size of a past order.
       properties:
         name:
           type: string
@@ -2446,22 +2448,21 @@ components:
           readOnly: true
         code:
           type: string
-          readOnly: true
+          maxLength: 20
         created_at:
           type: string
           format: date-time
           readOnly: true
         status:
-          allOf:
-          - $ref: '#/components/schemas/Status74dEnum'
-          readOnly: true
+          $ref: '#/components/schemas/Status74dEnum'
         status_display:
           type: string
           readOnly: true
+        payment_method:
+          $ref: '#/components/schemas/PaymentMethodEnum'
         payment_due_at:
           type: string
           format: date-time
-          readOnly: true
           nullable: true
         payment_state:
           $ref: '#/components/schemas/PaymentStateEnum'
@@ -2477,14 +2478,11 @@ components:
             $ref: '#/components/schemas/OrderHistoryProduct'
       required:
       - amount
-      - code
       - created_at
       - id
-      - payment_due_at
       - payment_state
       - payment_state_display
       - products
-      - status
       - status_display
     OrderItemInput:
       type: object
@@ -2561,9 +2559,9 @@ components:
       description: How one order is paid. `amount` is the order total plus the handling
         fee.
       properties:
-        state:
-          $ref: '#/components/schemas/StateEnum'
-        state_display:
+        payment_state:
+          $ref: '#/components/schemas/PaymentStateEnum'
+        payment_state_display:
           type: string
         amount:
           type: string
@@ -2587,10 +2585,10 @@ components:
       - amount
       - handling_fee
       - paid_at
+      - payment_state
+      - payment_state_display
       - reference
       - refunds
-      - state
-      - state_display
     OrderRead:
       type: object
       properties:
@@ -2685,9 +2683,12 @@ components:
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
         status:
-          $ref: '#/components/schemas/OrderRefundStatusEnum'
+          allOf:
+          - $ref: '#/components/schemas/OrderRefundStatusEnum'
+          readOnly: true
         status_display:
           type: string
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -3129,14 +3130,18 @@ components:
     PaymentStateEnum:
       enum:
       - PAID
+      - CHECKING_PAYMENT
       - AWAITING_PAYMENT
+      - PAYMENT_EXPIRED
       - DUE_ON_DELIVERY
       - PAID_ON_DELIVERY
       - NOT_PAID
       type: string
       description: |-
         * `PAID` - Paid
+        * `CHECKING_PAYMENT` - Your payment is being checked
         * `AWAITING_PAYMENT` - Not paid yet
+        * `PAYMENT_EXPIRED` - The time to pay has passed
         * `DUE_ON_DELIVERY` - To pay in cash on delivery
         * `PAID_ON_DELIVERY` - Paid in cash on delivery
         * `NOT_PAID` - Not paid
@@ -4127,20 +4132,6 @@ components:
       - product_form
       - quantity_kg
       - status_display
-    StateEnum:
-      enum:
-      - PAID
-      - AWAITING_PAYMENT
-      - DUE_ON_DELIVERY
-      - PAID_ON_DELIVERY
-      - NOT_PAID
-      type: string
-      description: |-
-        * `PAID` - Paid
-        * `AWAITING_PAYMENT` - Not paid yet
-        * `DUE_ON_DELIVERY` - To pay in cash on delivery
-        * `PAID_ON_DELIVERY` - Paid in cash on delivery
-        * `NOT_PAID` - Not paid
     Status572Enum:
       enum:
       - NEW

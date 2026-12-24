@@ -2,14 +2,15 @@
 
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.utils import timezone
 
 from accounts.models import AuthToken, Customer
-from catalog.models import Batch, InventoryItem
+from catalog.models import Batch, InventoryItem, ProductVariant
 from orders.models import Coupon, Order
 
-from .models import PaymentRefund
+from .models import Payment, PaymentAttempt, PaymentRefund
 from .testing import RazorpayTestCase
 
 HISTORY = '/api/order-history/'
@@ -31,12 +32,12 @@ class OrderHistoryTests(RazorpayTestCase):
         [row] = self.history()['results']
         self.assertEqual(
             {key: row[key] for key in (
-                'id', 'code', 'status', 'status_display', 'payment_due_at',
+                'id', 'code', 'status', 'status_display', 'payment_method', 'payment_due_at',
                 'payment_state', 'payment_state_display', 'amount',
             )},
             {
                 'id': order.id, 'code': order.code, 'status': 'PENDING',
-                'status_display': 'To pack', 'payment_due_at': None,
+                'status_display': 'To pack', 'payment_method': 'UPI', 'payment_due_at': None,
                 'payment_state': 'PAID', 'payment_state_display': 'Paid', 'amount': '427.00',
             },
         )
@@ -59,12 +60,58 @@ class OrderHistoryTests(RazorpayTestCase):
         [row] = self.history()['results']
         self.assertEqual([product['quantity'] for product in row['products']], [3])
 
+    def test_two_pack_sizes_of_one_product_stay_apart(self):
+        kilo = ProductVariant.objects.create(
+            product=self.variant.product, form=ProductVariant.Form.BLOCK, pack_size_grams=1000,
+            price=Decimal('340.00'), mrp=Decimal('400.00'),
+        )
+        InventoryItem.objects.create(variant=kilo, batch=self.stock.batch, quantity=5)
+        self.client.post('/api/orders/', {
+            'items': [{'variant': self.variant.id, 'quantity': 2}, {'variant': kilo.id, 'quantity': 1}],
+            'address': {
+                'name': 'Test Customer', 'phone': '+919000000001', 'line': '1 Test Street',
+                'city': 'Anakapalli', 'pincode': '531001', 'state': 'Andhra Pradesh',
+            },
+            'payment_method': 'COD',
+        }, format='json')
+        [row] = self.history()['results']
+        self.assertEqual(
+            [(product['pack_size_grams'], product['quantity']) for product in row['products']],
+            [(500, 2), (1000, 1)],
+        )
+
     def test_an_unpaid_online_order_can_be_told_apart(self):
         self.place_order()
         [row] = self.history()['results']
         self.assertEqual(row['payment_state'], 'AWAITING_PAYMENT')
         self.assertIsNotNone(row['payment_due_at'])
         self.assertEqual(row['amount'], '427.00')
+
+    def test_money_a_bank_holds_is_being_checked_not_asked_for_again(self):
+        order = self.place_order()
+        self.start(order)
+        self.razorpay.pay('order_1', status='authorized', captured=False)
+        self.start(order)
+        self.assertEqual(self.history()['results'][0]['payment_state'], 'CHECKING_PAYMENT')
+
+    def test_money_that_does_not_match_is_being_checked_until_it_was_sent_back(self):
+        order = self.place_order()
+        self.start(order)
+        self.razorpay.pay('order_1', amount=100)
+        self.start(order)
+        self.assertEqual(self.history()['results'][0]['payment_state'], 'CHECKING_PAYMENT')
+        PaymentRefund.objects.create(
+            attempt=order.payment.attempts.get(), idempotency_key='all-of-it-1',
+            status='PROCESSED', amount_paise=100,
+        )
+        self.assertEqual(self.history()['results'][0]['payment_state'], 'AWAITING_PAYMENT')
+
+    def test_an_order_past_its_time_to_pay_says_so(self):
+        order = self.place_order()
+        Order.objects.filter(pk=order.pk).update(
+            payment_due_at=timezone.now() - timedelta(minutes=1),
+        )
+        self.assertEqual(self.history()['results'][0]['payment_state'], 'PAYMENT_EXPIRED')
 
     def test_cash_on_delivery_costs_the_fee_too_even_before_the_payment_is_started(self):
         order = self.place_order(method='COD')
@@ -90,19 +137,27 @@ class OrderHistoryTests(RazorpayTestCase):
 
     def test_a_damaged_page_marker_shows_the_newest_orders(self):
         order = self.place_order()
-        for marker in ('abc', '-1', '9' * 40, '²'):
+        for marker in ('abc', '-1', '9' * 40, '9' * 5000, '²'):
             self.assertEqual([row['id'] for row in self.history(before=marker)['results']], [order.id])
 
     def test_no_orders_is_an_empty_page(self):
         self.assertEqual(self.history(), {'results': [], 'next_before': None})
 
     def test_the_number_of_queries_does_not_grow_with_the_list(self):
-        self.start(self.place_order(method='COD', quantity=1))
-        with self.assertNumQueries(5):
+        def place_with_an_attempt(number):
+            order = self.place_order(quantity=1)
+            self.start(order)
+            PaymentAttempt.objects.create(
+                payment=order.payment, razorpay_payment_id=f'pay_{number}', amount_paise=100,
+                currency='INR', status='CAPTURED',
+            )
+
+        place_with_an_attempt(0)
+        with self.assertNumQueries(7):
             self.history()
-        for _ in range(4):
-            self.start(self.place_order(method='COD', quantity=1))
-        with self.assertNumQueries(5):
+        for number in range(1, 5):
+            place_with_an_attempt(number)
+        with self.assertNumQueries(7):
             self.history()
 
 
@@ -136,7 +191,7 @@ class OrderPaymentTests(RazorpayTestCase):
         order = self.place_paid_order()
         paid = self.payment_of(order)
         self.assertEqual(
-            (paid['state'], paid['state_display'], paid['amount'], paid['handling_fee'],
+            (paid['payment_state'], paid['payment_state_display'], paid['amount'], paid['handling_fee'],
              paid['reference'], paid['refunds']),
             ('PAID', 'Paid', '427.00', '0.00', 'pay_1', []),
         )
@@ -147,18 +202,27 @@ class OrderPaymentTests(RazorpayTestCase):
         self.start(order)
         due = self.payment_of(order)
         self.assertEqual(
-            (due['state'], due['handling_fee'], due['amount'], due['paid_at'], due['reference']),
+            (due['payment_state'], due['handling_fee'], due['amount'], due['paid_at'], due['reference']),
             ('DUE_ON_DELIVERY', '25.00', '452.00', None, ''),
         )
         Order.objects.filter(pk=order.pk).update(status='DELIVERED')
-        self.assertEqual(self.payment_of(order)['state'], 'PAID_ON_DELIVERY')
+        self.assertEqual(self.payment_of(order)['payment_state'], 'PAID_ON_DELIVERY')
+
+    def test_a_later_change_of_the_fee_never_rewrites_what_was_charged(self):
+        order = self.place_order(method='COD')
+        self.start(order)
+        with patch('payments.models.COD_HANDLING_FEE', Decimal('40.00')):
+            charged = self.payment_of(order)
+            [row] = self.client.get(HISTORY).data['results']
+        self.assertEqual((charged['handling_fee'], charged['amount']), ('25.00', '452.00'))
+        self.assertEqual(row['amount'], '452.00')
 
     def test_an_order_whose_payment_never_started_shows_what_starting_it_would_ask(self):
         cash = self.payment_of(self.place_order(method='COD'))
         self.assertEqual((cash['handling_fee'], cash['amount']), ('25.00', '452.00'))
         online = self.payment_of(self.place_order())
         self.assertEqual(
-            (online['state'], online['handling_fee'], online['amount']),
+            (online['payment_state'], online['handling_fee'], online['amount']),
             ('AWAITING_PAYMENT', '0.00', '427.00'),
         )
 
@@ -167,9 +231,9 @@ class OrderPaymentTests(RazorpayTestCase):
         order = self.place_order(quantity=5, coupon='ALLFREE')
         self.assertEqual(order.total, Decimal('0.00'))
         free = self.payment_of(order)
-        self.assertEqual((free['state'], free['amount']), ('PAID', '0.00'))
+        self.assertEqual((free['payment_state'], free['amount']), ('PAID', '0.00'))
 
-    def test_refunds_show_unless_they_failed(self):
+    def test_only_refunds_razorpay_took_on_are_shown(self):
         order = self.place_paid_order()
         attempt = order.payment.attempts.get()
         for key, status, paise in (
@@ -180,12 +244,21 @@ class OrderPaymentTests(RazorpayTestCase):
                 attempt=attempt, idempotency_key=key, status=status, amount_paise=paise,
                 reason='A note for staff only',
             )
+        other = Payment.objects.create(
+            order=self.place_order(), provider='RAZORPAY', amount=Decimal('427.00'),
+        )
+        PaymentRefund.objects.create(
+            attempt=PaymentAttempt.objects.create(
+                payment=other, razorpay_payment_id='pay_other', amount_paise=42700,
+                currency='INR', status='CAPTURED',
+            ),
+            idempotency_key='another-order', status='PROCESSED', amount_paise=900,
+        )
         shown = self.payment_of(order)
-        self.assertEqual(shown['state'], 'PAID')
+        self.assertEqual(shown['payment_state'], 'PAID')
         self.assertEqual(
             [(refund['amount'], refund['status'], refund['status_display'])
              for refund in shown['refunds']],
-            [('100.00', 'SENT_BACK', 'Sent back'), ('50.00', 'ON_ITS_WAY', 'On its way'),
-             ('20.00', 'ON_ITS_WAY', 'On its way')],
+            [('100.00', 'SENT_BACK', 'Sent back'), ('50.00', 'ON_ITS_WAY', 'On its way')],
         )
         self.assertNotIn('A note for staff only', str(shown))

@@ -23,6 +23,12 @@ from .paise import from_paise
 COD_HANDLING_FEE = Decimal('25.00')   # design: "Cash on delivery · ₹25 handling fee"
 
 
+def handling_fee_for(order: Order) -> Decimal:
+    """What this order costs on top of its total because of how it is paid."""
+    is_cash = order.payment_method == Order.PaymentMethod.COD
+    return COD_HANDLING_FEE if is_cash else Decimal('0.00')
+
+
 class Payment(models.Model):
     """What one order owes, and whether it is paid."""
 
