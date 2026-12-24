@@ -3,12 +3,12 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
-from django.db import DatabaseError
+from django.db import Error
 from django.utils import timezone
 
 from .models import ReconcileHeartbeat
 
-# Two checks missed at the slowest pace we allow, ten minutes.
+# Twice the slowest pace we allow, ten minutes.
 LATE_AFTER = timedelta(minutes=20)
 # Any number, as long as nothing else in this database locks the same one.
 LOCK_ID = 340_034
@@ -37,7 +37,7 @@ def _unlock(connection):
     try:
         with connection.cursor() as cursor:
             cursor.execute('SELECT pg_advisory_unlock(%s)', [LOCK_ID])
-    except DatabaseError:
+    except Error:
         connection.close()   # which gives the lock back too
 
 

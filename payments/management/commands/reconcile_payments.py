@@ -57,18 +57,24 @@ class Command(BaseCommand):
             self._check_alone()
         except CommandError as exc:
             self.stderr.write(str(exc))
-        except Exception:
-            logger.exception('A payment check crashed. The next one runs as planned.')
         finally:
+            self.stdout.flush()
             connection.close()   # a broken connection must not reach the next check
 
     def _check_alone(self):
-        with only_run(connection) as is_ours:
-            if is_ours:
-                self._check()
-            else:
-                self.stdout.write(
-                    'Another payment check is still running, so this one did nothing.')
+        try:
+            with only_run(connection) as is_ours:
+                if is_ours:
+                    self._check()
+                else:
+                    self.stdout.write(
+                        'Another payment check is still running, so this one did nothing.')
+        except CommandError:
+            raise   # each order it is about was logged on its own
+        except Exception:
+            logger.exception('A payment check crashed.')
+            # The log says where. The error itself can quote a customer's row, so it stops here.
+            raise CommandError('The payment check crashed. The log says where.') from None
 
     def _check(self):
         unchecked = [

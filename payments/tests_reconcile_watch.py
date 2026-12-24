@@ -6,6 +6,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from django.core.management import CommandError, call_command
+from django.db import connection
 from django.utils import timezone
 from razorpay.errors import ServerError
 
@@ -71,7 +72,7 @@ class ReconcileWatchTests(RazorpayTestCase):
 
     def test_a_check_that_crashed_does_not_count_as_run(self):
         with patch(f'{COMMAND}.payments_needing_attention', side_effect=RuntimeError):
-            with self.assertRaises(RuntimeError):
+            with self.assertLogs(COMMAND, 'ERROR'), self.assertRaises(CommandError):
                 self.run_command()
         self.assertTrue(is_reconcile_late())
 
@@ -80,11 +81,13 @@ class ReconcileWatchTests(RazorpayTestCase):
         with (
             patch(f'{COMMAND}.payments_needing_attention', side_effect=[RuntimeError, []]),
             patch(f'{COMMAND}.time.sleep', side_effect=[None, StopLoop]) as pause,
+            patch.object(connection, 'close') as close,
             self.assertLogs(COMMAND, 'ERROR'),
             self.assertRaises(StopLoop),
         ):
             self.run_command(every=5)
         pause.assert_called_with(300)
+        self.assertEqual(close.call_count, 2)
         order.refresh_from_db()
         self.assertEqual(order.status, 'CANCELLED')
         self.assertFalse(is_reconcile_late())

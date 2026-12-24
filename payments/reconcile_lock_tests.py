@@ -11,7 +11,7 @@ from django.db import connection
 from django.test import TransactionTestCase
 
 from .models import ReconcileHeartbeat
-from .reconcile_watch import only_run
+from .reconcile_watch import LOCK_ID, only_run
 
 
 class ReconcileLockTests(TransactionTestCase):
@@ -19,6 +19,14 @@ class ReconcileLockTests(TransactionTestCase):
         out = StringIO()
         call_command('reconcile_payments', stdout=out)
         return out.getvalue()
+
+    def wait_for_the_lock(self):
+        """The server notices a closed connection a moment later."""
+        with connection.cursor() as cursor:
+            cursor.execute("SET lock_timeout = '10s'")
+            cursor.execute('SELECT pg_advisory_lock(%s)', [LOCK_ID])
+            cursor.execute('SELECT pg_advisory_unlock(%s)', [LOCK_ID])
+            cursor.execute('RESET lock_timeout')
 
     def test_a_check_elsewhere_blocks_this_one_until_its_connection_ends(self):
         elsewhere = connection.copy()
@@ -28,6 +36,7 @@ class ReconcileLockTests(TransactionTestCase):
                 self.assertIn('still running', self.check_payments())
                 self.assertFalse(ReconcileHeartbeat.objects.exists())
                 elsewhere.close()   # the other check died halfway
+                self.wait_for_the_lock()
                 self.assertEqual(self.check_payments(), '')
         finally:
             elsewhere.close()
