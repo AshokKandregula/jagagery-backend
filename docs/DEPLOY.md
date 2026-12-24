@@ -87,5 +87,6 @@ To use it, set `DB_NAME=shop_restored` and restart. Try this once before opening
 ## Error emails
 
 An email names the kind of error, the address asked for and the lines of code. It leaves out the error's own message,
-because that can quote a customer's row. Each server process mails the same error at most once in ten minutes; a payment
-check started by cron is a new process, so it mails again each time until the cause is gone.
+because that can quote a customer's row. In ten minutes each server process mails the same error
+once, and five errors at most. A payment check started by cron is a new process, so it mails again each time until the
+cause is gone.

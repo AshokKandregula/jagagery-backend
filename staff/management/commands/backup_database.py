@@ -36,7 +36,7 @@ class Command(BaseCommand):
             self._back_up(**options)
         except (CommandError, OSError) as exc:
             # Nobody watches a nightly backup, so the failure must reach the error emails.
-            logger.error('The database backup failed: run it by hand to see why.')
+            logger.error('The backup command did not finish: run it by hand to see why.')
             raise CommandError(str(exc)) from exc
 
     def _back_up(self, *, to, keep_days, **options):

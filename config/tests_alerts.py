@@ -93,8 +93,28 @@ class AlertEmailTests(SimpleTestCase):
                 self.handler.handle(record_of(failure))
         self.assertIn('OSError', printed.getvalue())
         self.assertNotIn(PHONE, printed.getvalue())
+        self.now += 59
+        self.handler.handle(record_of(failure))
+        self.assertEqual(mail.outbox, [])   # left alone for a minute, so requests do not queue
+        self.now += 1
         self.handler.handle(record_of(failure))
         self.assertEqual(len(mail.outbox), 1)
+
+    def test_an_outage_sends_five_mails_and_the_last_one_says_so(self):
+        for number in range(40):
+            self.handler.handle(logging.LogRecord(
+                'payments', logging.ERROR, __file__, 1, 'Order %s not checked', (number,), None,
+            ))
+        self.assertEqual(len(mail.outbox), 5)
+        self.assertNotIn('only in the server', mail.outbox[3].body)
+        self.assertIn('only in the server', mail.outbox[4].body)
+
+    def test_a_log_line_that_cannot_be_written_breaks_nothing(self):
+        with redirect_stderr(StringIO()) as printed:
+            self.handler.handle(logging.LogRecord(
+                'payments', logging.ERROR, __file__, 1, 'Order %d', ('A-1',), None,
+            ))
+        self.assertIn('TypeError', printed.getvalue())
 
     @override_settings(ALERT_EMAILS=[])
     def test_without_an_address_nothing_is_sent(self):
