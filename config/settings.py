@@ -164,7 +164,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# "Today" (orders today, lot expiry, what can be sold) starts at midnight in India.
+# USE_TZ below keeps the stored times in UTC.
+TIME_ZONE = 'Asia/Kolkata'
 
 USE_I18N = True
 
@@ -180,6 +182,9 @@ STATIC_URL = 'static/'
 # Django REST Framework — use drf-spectacular to describe every endpoint.
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # Send times in UTC ("...Z") as stored, not converted to TIME_ZONE: the mobile
+    # app cuts the date out of this text.
+    'DATETIME_FORMAT': None,
 }
 
 # The OpenAPI document that the admin/web/mobile apps are generated/validated against.
