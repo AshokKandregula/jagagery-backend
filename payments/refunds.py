@@ -95,34 +95,53 @@ def reserve_what_is_owed(order: Order, *, after_failure: bool, staff=None) -> li
     ]
 
 
-def send_refunds(refunds: list[PaymentRefund], *, is_new: bool = True) -> None:
-    """Ask Razorpay for each. One that does not work stays on record as an alert for staff."""
-    for refund in refunds:
-        try:
-            _send(refund, is_new)
-        except gateway.GatewayError as exc:
-            logger.error('Refund %s is not settled. %s', refund.pk, exc)
+def send_refunds(refunds: list[PaymentRefund]) -> bool:
+    """Ask Razorpay for each new refund. False if one got no answer: it stays on record."""
+    return all([_try(_send, refund, True) for refund in refunds])
 
 
-def give_back(order_pk: int, *, after_failure: bool = False, staff=None) -> None:
+def _send_again(refund):
+    """A try whose answer was lost may have worked: look first, then use the same key."""
+    ask_razorpay_about_refunds(refund.attempt)
+    refund.refresh_from_db()
+    if refund.status == PaymentRefund.Status.REQUESTED:
+        _send(refund, False)
+
+
+def _try(send, refund, *args) -> bool:
+    try:
+        send(refund, *args)
+    except gateway.GatewayError as exc:
+        logger.error('Refund %s is not settled. %s', refund.pk, exc)
+        return False
+    return True
+
+
+def is_not_ours_to_keep(order: Order) -> bool:
+    """Online money of a cancelled order, or of one now paid in cash, goes back."""
+    is_cash = order.payment_method == Order.PaymentMethod.COD
+    return is_cash or order.status == Order.Status.CANCELLED
+
+
+def give_back(order_pk: int, *, after_failure: bool = False, staff=None) -> bool:
     """Send back what this order still owes, and repeat refunds that got no answer.
 
     Only for a cancelled order or one now paid in cash; for any other it does nothing.
+    False if Razorpay did not answer.
     """
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order_pk)
-        is_cash = order.payment_method == Order.PaymentMethod.COD
-        if order.status != Order.Status.CANCELLED and not is_cash:
-            return
-        unanswered = list(PaymentRefund.objects.filter(
+        if not is_not_ours_to_keep(order):
+            return True
+        unanswered = list(PaymentRefund.objects.select_related('attempt').filter(
             attempt__payment__order=order, status=PaymentRefund.Status.REQUESTED,
             updated_at__lt=timezone.now() - ONE_TRY,
         ))
         for refund in unanswered:
             refund.save(update_fields=['updated_at'])
         reserved = reserve_what_is_owed(order, after_failure=after_failure, staff=staff)
-    send_refunds(unanswered, is_new=False)
-    send_refunds(reserved)
+    are_repeated = all([_try(_send_again, refund) for refund in unanswered])
+    return send_refunds(reserved) and are_repeated
 
 
 def orders_that_give_back_by_themselves():

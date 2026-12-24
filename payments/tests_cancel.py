@@ -186,6 +186,21 @@ class CustomerCancelTests(RazorpayTestCase):
         self.assertEqual(self.sent_back(), [42700])
         self.assertEqual(self.look(order)['refund_state'], 'ON_ITS_WAY')
 
+    def test_a_payment_nobody_reported_yet_is_found_and_goes_back(self):
+        order = self.place_order()
+        self.start(order)
+        self.razorpay.pay('order_1')
+        answer = self.cancel(order).json()
+        self.assertEqual((answer['refund_amount'], answer['refund_state']), ('427.00', 'ON_ITS_WAY'))
+        self.assertEqual((self.sent_back(), self.packs()), ([42700], 10))
+
+    def test_an_unpaid_order_can_be_cancelled_while_razorpay_does_not_answer(self):
+        order = self.place_order()
+        self.start(order)
+        self.razorpay.error = ServerError('down')
+        self.assertEqual(self.cancel(order).status_code, 200)
+        self.assertEqual((self.status_of(order), self.packs()), ('CANCELLED', 10))
+
     def test_a_payment_the_customer_finishes_after_cancelling_goes_back(self):
         order = self.place_order()
         payment_id = self.start(order).data['id']

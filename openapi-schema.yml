@@ -1832,8 +1832,8 @@ paths:
   /api/staff/orders/{id}/retry-refund/:
     post:
       operationId: api_staff_orders_retry_refund_create
-      description: Try the refund of a cancelled order again. Never sends more than
-        is owed.
+      description: Try again what a cancelled order, or one switched to cash, still
+        owes its customer.
       parameters:
       - in: path
         name: id
@@ -3338,7 +3338,7 @@ components:
           description: Null for a live order and for one cancelled before this was
             recorded.
         refund_state:
-          description: Null until cancelled.
+          description: Null while no online money has to go back.
           nullable: true
           readOnly: true
           oneOf:
@@ -3352,8 +3352,8 @@ components:
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
           readOnly: true
-          description: What Razorpay has not taken on yet for a cancelled order, in
-            rupees.
+          description: Rupees that have to go back and that Razorpay has not taken
+            on yet.
     PatchedStaffProductionStep:
       type: object
       description: One stop in the lot's making (the cane -> block log).
@@ -4312,7 +4312,7 @@ components:
           description: Null for a live order and for one cancelled before this was
             recorded.
         refund_state:
-          description: Null until cancelled.
+          description: Null while no online money has to go back.
           nullable: true
           readOnly: true
           oneOf:
@@ -4326,8 +4326,8 @@ components:
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
           readOnly: true
-          description: What Razorpay has not taken on yet for a cancelled order, in
-            rupees.
+          description: Rupees that have to go back and that Razorpay has not taken
+            on yet.
       required:
       - cancellation
       - created_at

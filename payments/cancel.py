@@ -16,7 +16,6 @@ from .models import (
     PaymentAttempt,
     PaymentRefund,
     handling_fee_for,
-    may_be_paid,
     may_switch_to_cash,
 )
 from .paise import from_paise
@@ -33,6 +32,7 @@ def cancel_order(order_pk: int, *, by: str, reason: str, note: str = '', staff=N
     be cancelled with its refund forgotten. If Razorpay does not take it, the order stays
     cancelled and staff see it.
     """
+    _look_for_a_payment(Order.objects.get(pk=order_pk))
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order_pk)
         if order.status == Order.Status.CANCELLED:
@@ -45,14 +45,20 @@ def cancel_order(order_pk: int, *, by: str, reason: str, note: str = '', staff=N
     send_refunds(refunds)
 
 
+def _look_for_a_payment(order: Order) -> None:
+    """Learn of a payment made a moment ago. Without an answer it is found and sent back later."""
+    started = Payment.objects.filter(order=order, razorpay_order_id__isnull=False).first()
+    if started is None or order.payment_due_at is None:
+        return
+    try:
+        ask_razorpay(started)
+    except GatewayError as exc:
+        logger.warning('Order %s changes without an answer from Razorpay. %s', order.code, exc)
+
+
 def switch_to_cash(order: Order) -> None:
     """Let an unpaid online order be paid in cash. Online money that comes later goes back."""
-    started = Payment.objects.filter(order=order, razorpay_order_id__isnull=False).first()
-    if started is not None and may_be_paid(order):
-        try:
-            ask_razorpay(started)
-        except GatewayError as exc:
-            logger.warning('Order %s: switched without an answer. %s', order.code, exc)
+    _look_for_a_payment(order)
     with transaction.atomic():
         locked = Order.objects.select_for_update().get(pk=order.pk)
         if locked.payment_method == Order.PaymentMethod.COD:

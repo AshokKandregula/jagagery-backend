@@ -32,7 +32,7 @@ from payments.attention import payments_needing_attention
 from payments.cancel import cancel_order
 from payments.gateway import GatewayError
 from payments.ledger import PaymentRefused
-from payments.refunds import give_back, refund_order
+from payments.refunds import give_back, is_not_ours_to_keep, refund_order
 
 from .authentication import StaffTokenAuthentication
 from .models import StaffSignupGate, StaffToken
@@ -227,9 +227,10 @@ class StaffOrderViewSet(mixins.ListModelMixin,
     )
 
     # Which status a given status may move TO. Forward-only; terminal states go nowhere.
+    # Who may cancel, and until when, is in orders/cancellation.py.
     ALLOWED_TRANSITIONS = {
-        Order.Status.PENDING: {Order.Status.PACKED, Order.Status.CANCELLED},
-        Order.Status.PACKED: {Order.Status.SHIPPED, Order.Status.CANCELLED},
+        Order.Status.PENDING: {Order.Status.PACKED},
+        Order.Status.PACKED: {Order.Status.SHIPPED},
         Order.Status.SHIPPED: {Order.Status.DELIVERED},
         Order.Status.DELIVERED: set(),
         Order.Status.CANCELLED: set(),
@@ -307,10 +308,10 @@ class StaffOrderViewSet(mixins.ListModelMixin,
     )
     @action(detail=True, methods=['post'], url_path='retry-refund')
     def retry_refund(self, request, pk=None):
-        """Try the refund of a cancelled order again. Never sends more than is owed."""
+        """Try again what a cancelled order, or one switched to cash, still owes its customer."""
         order = self.get_object()
-        if order.status != Order.Status.CANCELLED:
-            return self._refused('Only a cancelled order is refunded this way.')
+        if not is_not_ours_to_keep(order):
+            return self._refused('Nothing has to go back: this order is not cancelled.')
         give_back(order.pk, after_failure=True, staff=request.user)
         return self._read_again(order)
 

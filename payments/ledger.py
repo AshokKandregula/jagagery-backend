@@ -259,22 +259,38 @@ def record_refund(result: gateway.GatewayRefund) -> None:
         refund.razorpay_refund_id = result.id
         refund.status = result.status
         refund.save(update_fields=['razorpay_refund_id', 'status', 'updated_at'])
-    if _is_refunded_in_full(order, attempt) and may_cancel(order.status, Cancellation.By.SHOP):
+    if _was_the_whole_price(attempt):
+        _go_on_without(attempt, order, refund)
+
+
+def _was_the_whole_price(attempt):
+    """True if this attempt paid its order and Razorpay took on refunding all of it."""
+    payment = attempt.payment
+    refunds = attempt.refunds.filter(status__in=REAL_REFUNDS)
+    refunded_paise = refunds.aggregate(sum=Sum('amount_paise'))['sum'] or 0
+    return (
+        payment.status == Payment.Status.PAID
+        and payment.provider_ref == attempt.razorpay_payment_id
+        and refunded_paise >= attempt.amount_paise
+    )
+
+
+def _go_on_without(attempt, order, refund):
+    """The payment of this order went back. A second one we still hold pays it now; without
+    one the order is cancelled, unless it was already shipped."""
+    payment = attempt.payment
+    captured = payment.attempts.filter(status=PaymentAttempt.Status.CAPTURED)
+    price = to_paise(payment.amount)
+    other = next((one for one in captured if one.refundable_paise == price), None)
+    if other is not None:
+        payment.provider_ref = other.razorpay_payment_id
+        payment.save(update_fields=['provider_ref'])
+    elif may_cancel(order.status, Cancellation.By.SHOP):
         staff = refund.requested_by
         cancel_locked_order(
             order, by=Cancellation.By.MILL if staff else Cancellation.By.SHOP,
             reason=Cancellation.Reason.REFUNDED, note=refund.reason, staff=staff,
         )
-
-
-def _is_refunded_in_full(order, attempt):
-    """True if this attempt paid the order and Razorpay took on refunding all of it."""
-    paid_it = Payment.objects.filter(
-        order=order, status=Payment.Status.PAID, provider_ref=attempt.razorpay_payment_id,
-    ).exists()
-    refunds = attempt.refunds.filter(status__in=REAL_REFUNDS)
-    refunded_paise = refunds.aggregate(sum=Sum('amount_paise'))['sum'] or 0
-    return paid_it and refunded_paise >= attempt.amount_paise
 
 
 def ask_razorpay_about_refunds(attempt: PaymentAttempt) -> None:

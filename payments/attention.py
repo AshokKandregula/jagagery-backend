@@ -59,11 +59,12 @@ def _what_is_owed(attempt):
 def _failed_refunds():
     """Payments with failed refunds that later ones do not make up for, and by how much.
 
-    Money listed by to_give_back is left out: one debt is reported once.
+    Money listed by to_give_back is left out: one debt is reported once. So are cancelled
+    orders: to_give_back knows exactly what they owe.
     """
     attempts = PaymentAttempt.objects.filter(refunds__status=PaymentRefund.Status.FAILED).exclude(
         pk__in=PaymentAttempt.objects.to_give_back().values('pk'),
-    )
+    ).exclude(payment__order__status=Order.Status.CANCELLED)
     for attempt in attempts.select_related('payment__order').distinct():
         missing = unreturned_paise([
             (

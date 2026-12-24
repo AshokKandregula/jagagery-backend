@@ -38,6 +38,14 @@ class PaymentsInTheDjangoAdminTests(RazorpayTestCase):
         payment = Payment.objects.get(order=self.cash)
         self.assertEqual((payment.status, payment.provider), ('PAID', 'COD'))
 
+    def test_a_payment_switched_to_cash_stays_because_its_window_may_still_be_open(self):
+        self.sign_in()
+        self.client.post(f'/api/orders/{self.online.id}/cash-on-delivery/')
+        self.client.credentials()
+        delete = reverse('admin:payments_payment_delete', args=[self.online.payment.pk])
+        self.assertEqual(self.client.post(delete, {'post': 'yes'}).status_code, 403)
+        self.assertEqual(Payment.objects.get(order=self.online).provider, 'COD')
+
     def test_an_unpaid_orders_status_and_due_time_are_read_only(self):
         for order, is_locked in ((self.online, True), (self.cash, False)):
             page = self.client.get(reverse('admin:orders_order_change', args=[order.pk]))

@@ -28,6 +28,7 @@ from orders.serializers import OrderReadSerializer, WholesaleQuoteSerializer
 from payments.cancel import OrderMoney
 from payments.models import PaymentRefund
 from payments.payment_state import CancelRefundState
+from payments.refunds import is_not_ours_to_keep
 
 
 User = get_user_model()
@@ -181,10 +182,12 @@ class StaffOrderSerializer(OrderReadSerializer):
     cancellation = serializers.SerializerMethodField(
         help_text='Null for a live order and for one cancelled before this was recorded.',
     )
-    refund_state = serializers.SerializerMethodField(help_text='Null until cancelled.')
+    refund_state = serializers.SerializerMethodField(
+        help_text='Null while no online money has to go back.',
+    )
     refund_state_display = serializers.SerializerMethodField()
     refund_due = serializers.SerializerMethodField(
-        help_text='What Razorpay has not taken on yet for a cancelled order, in rupees.',
+        help_text='Rupees that have to go back and that Razorpay has not taken on yet.',
     )
 
     class Meta(OrderReadSerializer.Meta):
@@ -195,7 +198,10 @@ class StaffOrderSerializer(OrderReadSerializer):
 
     @staticmethod
     def _money(order):
-        return OrderMoney.of(order) if order.status == Order.Status.CANCELLED else None
+        """The money that has to go back; None for an order that keeps its payment."""
+        money = OrderMoney.of(order) if is_not_ours_to_keep(order) else None
+        is_live_cash = money and order.status != Order.Status.CANCELLED and not money.received
+        return None if is_live_cash else money
 
     @extend_schema_field(StaffCancellationSerializer(allow_null=True))
     def get_cancellation(self, obj):

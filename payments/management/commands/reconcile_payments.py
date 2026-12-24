@@ -37,12 +37,15 @@ class Command(BaseCommand):
         unchecked = [
             order.code for order in self._orders_to_check() if not self._settle(order)
         ]
+        # Before the follow-up: it closes a refund Razorpay does not know after a day, and
+        # one that was never sent must be sent first.
+        unchecked += self._give_back_late_money()
         unchecked += self._follow_up_refunds()
-        self._give_back_late_money()
         for order, problem in payments_needing_attention():
             self.stdout.write(f'{order.code} {problem}')
         if unchecked:
-            raise CommandError(f'Razorpay could not be asked about: {", ".join(unchecked)}.')
+            codes = ', '.join(dict.fromkeys(unchecked))
+            raise CommandError(f'Razorpay could not be asked about: {codes}.')
 
     def _orders_to_check(self):
         now = timezone.now()
@@ -93,11 +96,14 @@ class Command(BaseCommand):
         return unchecked
 
     def _give_back_late_money(self):
-        """Money of cancelled orders and of those now paid in cash, and its unanswered refunds."""
+        """Money of cancelled orders and of those now paid in cash, and its unanswered refunds.
+
+        Returns the orders Razorpay gave no answer about.
+        """
         owed = PaymentAttempt.objects.to_give_back().without_a_failed_refund()
         unanswered = PaymentAttempt.objects.filter(refunds__status=PaymentRefund.Status.REQUESTED)
-        for order in orders_that_give_back_by_themselves().filter(
+        orders = orders_that_give_back_by_themselves().filter(
             Q(payment__attempts__in=owed.values('pk'))
             | Q(payment__attempts__in=unanswered.values('pk')),
-        ).distinct():
-            give_back(order.pk)
+        ).distinct()
+        return [order.code for order in orders if not give_back(order.pk)]
