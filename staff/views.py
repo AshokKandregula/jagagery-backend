@@ -29,6 +29,7 @@ from catalog.serializers import ProductSerializer
 from compliance.models import LabReport, LotOrigin, ProductionStep
 from orders.models import Coupon, Order, WholesaleQuote
 from orders.serializers import OrderReadSerializer
+from orders.stock import return_stock
 from payments.attention import payments_needing_attention
 from payments.gateway import GatewayError
 from payments.ledger import PaymentRefused
@@ -236,14 +237,17 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         return queryset.for_the_mill() if self.action == 'list' else queryset
 
     @extend_schema(request=StaffOrderStatusSerializer, responses={200: OrderReadSerializer})
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Handle PATCH/PUT: validate + apply a single status transition."""
-        order = self.get_object()
+        initial = self.get_object()
 
         serializer = StaffOrderStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)   # 400 for an unknown status value
         new_status = serializer.validated_data['status']
 
+        # Read again under the lock: another request may have moved the order by now.
+        order = self.get_queryset().select_for_update().get(pk=initial.pk)
         if order.payment_due_at is not None:
             return Response(
                 {'detail': 'This order is not paid yet. It is cancelled by itself if the '
@@ -251,14 +255,16 @@ class StaffOrderViewSet(mixins.ListModelMixin,
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if new_status != order.status and new_status not in self.ALLOWED_TRANSITIONS[order.status]:
-            return Response(
-                {'detail': f'Cannot move an order from {order.status} to {new_status}.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        order.status = new_status
-        order.save(update_fields=['status'])
+        if new_status != order.status:
+            if new_status not in self.ALLOWED_TRANSITIONS[order.status]:
+                return Response(
+                    {'detail': f'Cannot move an order from {order.status} to {new_status}.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            order.status = new_status
+            order.save(update_fields=['status'])
+            if new_status == Order.Status.CANCELLED:
+                return_stock(order)
         return Response(OrderReadSerializer(order).data)
 
     @extend_schema(
@@ -534,21 +540,19 @@ class StaffInventoryViewSet(StaffAuthMixin,
         """Lock affected lots before recalculating their allocated mass."""
         partial = kwargs.pop('partial', False)
         initial = self.get_object()
-        requested_batch_id = request.data.get('batch', initial.batch_id)
         try:
-            batch_ids = sorted({initial.batch_id, int(requested_batch_id)})
             with transaction.atomic():
+                # The stock row before its lots, as checkout does, or the two can deadlock.
+                locked = InventoryItem.objects.select_for_update().get(pk=initial.pk)
+                requested_batch_id = request.data.get('batch', locked.batch_id)
+                batch_ids = sorted({locked.batch_id, int(requested_batch_id)})
                 list(
                     Batch.objects.select_for_update()
                     .filter(pk__in=batch_ids)
                     .order_by('pk')
                     .values_list('pk', flat=True)
                 )
-                instance = (
-                    InventoryItem.objects.select_for_update()
-                    .select_related('variant__product', 'batch__lab_report')
-                    .get(pk=initial.pk)
-                )
+                instance = self.get_queryset().get(pk=locked.pk)
                 serializer = self.get_serializer(
                     instance, data=request.data, partial=partial,
                 )
