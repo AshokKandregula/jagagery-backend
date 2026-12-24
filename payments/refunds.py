@@ -174,8 +174,8 @@ def _reserve(order, key, amount, reason, requested_by):
             existing.save(update_fields=['updated_at'])
         return existing, False
 
-    attempt = _attempt_to_refund(order)
-    if amount is None and attempt and _is_order_itself(attempt) and _was_paid_twice(order):
+    attempt = next_to_refund(order)
+    if amount is None and attempt and paid_the_order(attempt) and _was_paid_twice(order):
         raise PaymentRefused(
             'The extra payment of this order was already given back. '
             'To refund the order itself, give the amount.',
@@ -193,7 +193,7 @@ def _reserve(order, key, amount, reason, requested_by):
     return refund, True
 
 
-def _is_order_itself(attempt):
+def paid_the_order(attempt: PaymentAttempt) -> bool:
     return attempt.razorpay_payment_id == attempt.payment.provider_ref
 
 
@@ -204,8 +204,8 @@ def _was_paid_twice(order):
     return order.status != Order.Status.CANCELLED and captured.count() > 1
 
 
-def _attempt_to_refund(order):
-    """Money we should not keep goes back first; then the payment that paid the order."""
+def next_to_refund(order: Order) -> PaymentAttempt | None:
+    """The payment a refund would come from. Money we should not keep goes back first; then the payment that paid the order."""
     of_order = PaymentAttempt.objects.filter(payment__order=order)
     that_paid = of_order.filter(razorpay_payment_id=F('payment__provider_ref'))
     return of_order.to_give_back().first() or that_paid.first()

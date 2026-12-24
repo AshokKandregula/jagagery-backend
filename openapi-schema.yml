@@ -1630,7 +1630,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StaffOrder'
+                $ref: '#/components/schemas/StaffOrderDetail'
           description: ''
     put:
       operationId: api_staff_orders_update
@@ -1664,7 +1664,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StaffOrder'
+                $ref: '#/components/schemas/StaffOrderDetail'
           description: ''
     patch:
       operationId: api_staff_orders_partial_update
@@ -1690,13 +1690,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedStaffOrder'
+              $ref: '#/components/schemas/PatchedStaffOrderDetail'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/PatchedStaffOrder'
+              $ref: '#/components/schemas/PatchedStaffOrderDetail'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedStaffOrder'
+              $ref: '#/components/schemas/PatchedStaffOrderDetail'
       security:
       - StaffTokenAuth: []
       - TokenAuth: []
@@ -1705,7 +1705,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StaffOrder'
+                $ref: '#/components/schemas/StaffOrderDetail'
           description: ''
   /api/staff/orders/{id}/cancel/:
     post:
@@ -1743,7 +1743,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StaffOrder'
+                $ref: '#/components/schemas/StaffOrderDetail'
           description: ''
         '400':
           content:
@@ -1851,7 +1851,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StaffOrder'
+                $ref: '#/components/schemas/StaffOrderDetail'
           description: ''
         '400':
           content:
@@ -3255,10 +3255,9 @@ components:
         farms:
           type: string
           maxLength: 255
-    PatchedStaffOrder:
+    PatchedStaffOrderDetail:
       type: object
-      description: 'An order as the mill sees it: with its cancel and what is still
-        to be refunded.'
+      description: One order as the mill sees it, with its payment.
       properties:
         id:
           type: integer
@@ -3354,6 +3353,11 @@ components:
           readOnly: true
           description: Rupees that have to go back and that Razorpay has not taken
             on yet.
+        payment:
+          allOf:
+          - $ref: '#/components/schemas/StaffPayment'
+          readOnly: true
+          nullable: true
     PatchedStaffProductionStep:
       type: object
       description: One stop in the lot's making (the cane -> block log).
@@ -4370,6 +4374,126 @@ components:
         * `OUT_OF_STOCK` - Not enough stock
         * `CANNOT_DELIVER` - We cannot deliver there
         * `OTHER` - Another reason
+    StaffOrderDetail:
+      type: object
+      description: One order as the mill sees it, with its payment.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 20
+        status:
+          $ref: '#/components/schemas/Status74dEnum'
+        status_display:
+          type: string
+          readOnly: true
+        payment_method:
+          $ref: '#/components/schemas/PaymentMethodEnum'
+        ship_name:
+          type: string
+          maxLength: 120
+        ship_phone:
+          type: string
+          maxLength: 20
+        ship_line:
+          type: string
+          maxLength: 255
+        ship_city:
+          type: string
+          maxLength: 80
+        ship_pincode:
+          type: string
+          maxLength: 10
+        ship_state:
+          type: string
+          maxLength: 80
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        discount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        shipping:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        tax:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        coupon_code:
+          type: string
+          maxLength: 30
+        reserved_kg:
+          type: string
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemRead'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          nullable: true
+        cancellation:
+          allOf:
+          - $ref: '#/components/schemas/StaffCancellation'
+          nullable: true
+          readOnly: true
+          description: Null for a live order and for one cancelled before this was
+            recorded.
+        refund_state:
+          description: Null while no online money has to go back.
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/RefundStateEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        refund_state_display:
+          type: string
+          readOnly: true
+        refund_due:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+          description: Rupees that have to go back and that Razorpay has not taken
+            on yet.
+        payment:
+          allOf:
+          - $ref: '#/components/schemas/StaffPayment'
+          readOnly: true
+          nullable: true
+      required:
+      - cancellation
+      - created_at
+      - id
+      - items
+      - payment
+      - refund_due
+      - refund_state
+      - refund_state_display
+      - reserved_kg
+      - ship_city
+      - ship_line
+      - ship_name
+      - ship_phone
+      - ship_pincode
+      - ship_state
+      - status_display
     StaffOrderStatus:
       type: object
       description: |-
@@ -4382,6 +4506,112 @@ components:
           $ref: '#/components/schemas/Status74dEnum'
       required:
       - status
+    StaffPayment:
+      type: object
+      description: How an order is paid, every try and refund, and what can be refunded
+        next.
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderEnum'
+        provider_display:
+          type: string
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/PaymentStatusEnum'
+        status_display:
+          type: string
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        handling_fee:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+        reference:
+          type: string
+          readOnly: true
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffPaymentAttempt'
+          readOnly: true
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffRefund'
+          readOnly: true
+        refundable_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+          description: The most one refund can send back now, in rupees.
+        is_extra_payment:
+          type: boolean
+          readOnly: true
+          description: 'True if that is not the payment that paid the order: refunding
+            it does not cancel the order.'
+      required:
+      - amount
+      - attempts
+      - is_extra_payment
+      - provider
+      - provider_display
+      - reference
+      - refundable_amount
+      - refunds
+      - status_display
+    StaffPaymentAttempt:
+      type: object
+      description: One try of the customer to pay online.
+      properties:
+        reference:
+          type: string
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/StaffPaymentAttemptStatusEnum'
+        status_display:
+          type: string
+          readOnly: true
+        method:
+          type: string
+          maxLength: 32
+        error_code:
+          type: string
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - amount
+      - created_at
+      - reference
+      - status
+      - status_display
+    StaffPaymentAttemptStatusEnum:
+      enum:
+      - CREATED
+      - FAILED
+      - AUTHORIZED
+      - CAPTURED
+      type: string
+      description: |-
+        * `CREATED` - Created
+        * `FAILED` - Failed
+        * `AUTHORIZED` - Authorised
+        * `CAPTURED` - Captured
     StaffProductCreate:
       type: object
       description: Create a draft product and its required initial variants as one
@@ -4571,10 +4801,20 @@ components:
           type: string
           format: date-time
           readOnly: true
+        request_key:
+          type: string
+          readOnly: true
+          description: Send the refund request again with it while the status is REQUESTED.
+        requested_by_name:
+          type: string
+          readOnly: true
+          description: Empty when no staff member asked for it.
       required:
       - amount
       - created_at
       - id
+      - request_key
+      - requested_by_name
       - status_display
     StaffRefundCreate:
       type: object

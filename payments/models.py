@@ -146,6 +146,10 @@ class PaymentAttempt(models.Model):
         return f'{self.razorpay_payment_id} · {self.status}'
 
     @property
+    def amount(self):
+        return from_paise(self.amount_paise)
+
+    @property
     def refundable_paise(self):
         """What is left to refund; a refund still on its way already counts as gone."""
         if self.status != self.Status.CAPTURED:

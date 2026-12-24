@@ -198,4 +198,6 @@ SPECTACULAR_SETTINGS = {
     # operation ids and tags changed with the machine that generated the schema.
     # '' keeps the committed contract exactly as it is (ids like api_orders_create).
     'SCHEMA_PATH_PREFIX': '',
+    # Keeps the name the clients know: a second list of these statuses would rename it.
+    'ENUM_NAME_OVERRIDES': {'PaymentStatusEnum': 'payments.models.Payment.Status'},
 }

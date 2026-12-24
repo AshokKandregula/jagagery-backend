@@ -49,6 +49,7 @@ from .serializers import (
     StaffLoginSerializer,
     StaffLotRecordSerializer,
     StaffOrderCancelSerializer,
+    StaffOrderDetailSerializer,
     StaffOrderSerializer,
     StaffOrderStatusSerializer,
     StaffProductionStepSerializer,
@@ -218,7 +219,6 @@ class StaffOrderViewSet(mixins.ListModelMixin,
 
     authentication_classes = [StaffTokenAuthentication, CustomerTokenAuthentication]
     permission_classes = [IsStaff]
-    serializer_class = StaffOrderSerializer
     queryset = (
         Order.objects.select_related('cancellation__staff', 'payment')
         .prefetch_related(
@@ -236,12 +236,15 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         Order.Status.CANCELLED: set(),
     }
 
+    def get_serializer_class(self):
+        return StaffOrderSerializer if self.action == 'list' else StaffOrderDetailSerializer
+
     def get_queryset(self):
         # The queue holds work for the mill: an unpaid online order is not that yet.
         queryset = super().get_queryset()
         return queryset.for_the_mill() if self.action == 'list' else queryset
 
-    @extend_schema(request=StaffOrderStatusSerializer, responses={200: StaffOrderSerializer})
+    @extend_schema(request=StaffOrderStatusSerializer, responses={200: StaffOrderDetailSerializer})
     def update(self, request, *args, **kwargs):
         """Handle PATCH/PUT: validate + apply a single status transition."""
         initial = self.get_object()
@@ -268,7 +271,7 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         return self._read_again(initial)
 
     def _read_again(self, order):
-        return Response(StaffOrderSerializer(self.get_queryset().get(pk=order.pk)).data)
+        return Response(StaffOrderDetailSerializer(self.get_queryset().get(pk=order.pk)).data)
 
     @staticmethod
     def _refused(message):
@@ -284,7 +287,7 @@ class StaffOrderViewSet(mixins.ListModelMixin,
     @extend_schema(
         request=StaffOrderCancelSerializer,
         responses={
-            200: StaffOrderSerializer, 400: StaffDetailSerializer,
+            200: StaffOrderDetailSerializer, 400: StaffDetailSerializer,
             401: StaffDetailSerializer, 403: StaffDetailSerializer,
         },
     )
@@ -302,7 +305,7 @@ class StaffOrderViewSet(mixins.ListModelMixin,
     @extend_schema(
         request=None,
         responses={
-            200: StaffOrderSerializer, 400: StaffDetailSerializer,
+            200: StaffOrderDetailSerializer, 400: StaffDetailSerializer,
             401: StaffDetailSerializer, 403: StaffDetailSerializer,
         },
     )
