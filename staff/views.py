@@ -262,7 +262,9 @@ class StaffOrderViewSet(mixins.ListModelMixin,
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             order.status = new_status
-            order.save(update_fields=['status'])
+            if new_status == Order.Status.DELIVERED:
+                order.delivered_at = timezone.now()
+            order.save(update_fields=['status', 'delivered_at'])
             if new_status == Order.Status.CANCELLED:
                 return_stock(order)
         return Response(OrderReadSerializer(order).data)
