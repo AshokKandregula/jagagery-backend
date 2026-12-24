@@ -17,10 +17,8 @@ OVERDUE = timedelta(hours=1)
 def payments_needing_attention() -> list[tuple[Order, str]]:
     """Each order with what is wrong and what to do about it."""
     now = timezone.now()
-    found = [
-        (attempt.payment.order, f'needs a refund of ₹{from_paise(attempt.owed_paise)}')
-        for attempt in PaymentAttempt.objects.to_give_back().select_related('payment__order')
-    ]
+    owed = PaymentAttempt.objects.to_give_back().select_related('payment__order')
+    found = [(attempt.payment.order, _what_is_owed(attempt)) for attempt in owed]
     refunds = PaymentRefund.objects.select_related('attempt__payment__order')
     found += [
         (refund.attempt.payment.order,
@@ -48,6 +46,14 @@ def payments_needing_attention() -> list[tuple[Order, str]]:
         if order not in {attempt.payment.order for attempt in waiting}
     ]
     return found
+
+
+def _what_is_owed(attempt):
+    amount = from_paise(attempt.owed_paise)
+    paid_the_order = attempt.razorpay_payment_id == attempt.payment.provider_ref
+    if paid_the_order and attempt.refunds.filter(status=PaymentRefund.Status.FAILED).exists():
+        return f'had a refund fail: ₹{amount} has not gone back to the customer'
+    return f'needs a refund of ₹{amount}'
 
 
 def _failed_refunds():

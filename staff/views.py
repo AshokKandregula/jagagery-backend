@@ -27,13 +27,12 @@ from accounts.authentication import CustomerTokenAuthentication
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
 from catalog.serializers import ProductSerializer
 from compliance.models import LabReport, LotOrigin, ProductionStep
-from orders.models import Coupon, Order, WholesaleQuote
-from orders.serializers import OrderReadSerializer
-from orders.stock import return_stock
+from orders.models import Cancellation, Coupon, Order, WholesaleQuote
 from payments.attention import payments_needing_attention
+from payments.cancel import cancel_order
 from payments.gateway import GatewayError
 from payments.ledger import PaymentRefused
-from payments.refunds import refund_order
+from payments.refunds import give_back, refund_order
 
 from .authentication import StaffTokenAuthentication
 from .models import StaffSignupGate, StaffToken
@@ -49,6 +48,8 @@ from .serializers import (
     StaffLotOriginSerializer,
     StaffLoginSerializer,
     StaffLotRecordSerializer,
+    StaffOrderCancelSerializer,
+    StaffOrderSerializer,
     StaffOrderStatusSerializer,
     StaffProductionStepSerializer,
     StaffProductCreateErrorSerializer,
@@ -217,9 +218,12 @@ class StaffOrderViewSet(mixins.ListModelMixin,
 
     authentication_classes = [StaffTokenAuthentication, CustomerTokenAuthentication]
     permission_classes = [IsStaff]
-    serializer_class = OrderReadSerializer
+    serializer_class = StaffOrderSerializer
     queryset = (
-        Order.objects.all().prefetch_related('items__variant__product')
+        Order.objects.select_related('cancellation__staff', 'payment')
+        .prefetch_related(
+            'items__variant__product', 'items__batch', 'payment__attempts__refunds',
+        )
     )
 
     # Which status a given status may move TO. Forward-only; terminal states go nowhere.
@@ -236,8 +240,7 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         queryset = super().get_queryset()
         return queryset.for_the_mill() if self.action == 'list' else queryset
 
-    @extend_schema(request=StaffOrderStatusSerializer, responses={200: OrderReadSerializer})
-    @transaction.atomic
+    @extend_schema(request=StaffOrderStatusSerializer, responses={200: StaffOrderSerializer})
     def update(self, request, *args, **kwargs):
         """Handle PATCH/PUT: validate + apply a single status transition."""
         initial = self.get_object()
@@ -246,26 +249,70 @@ class StaffOrderViewSet(mixins.ListModelMixin,
         serializer.is_valid(raise_exception=True)   # 400 for an unknown status value
         new_status = serializer.validated_data['status']
 
-        # Read again under the lock: another request may have moved the order by now.
-        order = self.get_queryset().select_for_update().get(pk=initial.pk)
-        if order.payment_due_at is not None:
-            return Response(
-                {'detail': 'This order is not paid yet. It is cancelled by itself if the '
-                           'payment does not arrive.'},
-                status=status.HTTP_400_BAD_REQUEST,
+        if initial.payment_due_at is not None:
+            return self._refused(
+                'This order is not paid yet. It is cancelled by itself if the '
+                'payment does not arrive.',
             )
+        if new_status == Order.Status.CANCELLED:
+            return self._cancel(initial, reason=Cancellation.Reason.NOT_GIVEN)
+        with transaction.atomic():
+            # Read again under the lock: another request may have moved the order by now.
+            order = Order.objects.select_for_update().get(pk=initial.pk)
+            if new_status != order.status:
+                if new_status not in self.ALLOWED_TRANSITIONS[order.status]:
+                    return self._refused(f'Cannot move an order from {order.status} to {new_status}.')
+                order.status = new_status
+                order.save(update_fields=['status'])
+        return self._read_again(initial)
 
-        if new_status != order.status:
-            if new_status not in self.ALLOWED_TRANSITIONS[order.status]:
-                return Response(
-                    {'detail': f'Cannot move an order from {order.status} to {new_status}.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            order.status = new_status
-            order.save(update_fields=['status'])
-            if new_status == Order.Status.CANCELLED:
-                return_stock(order)
-        return Response(OrderReadSerializer(order).data)
+    def _read_again(self, order):
+        return Response(StaffOrderSerializer(self.get_queryset().get(pk=order.pk)).data)
+
+    @staticmethod
+    def _refused(message):
+        return Response({'detail': message}, status=status.HTTP_400_BAD_REQUEST)
+
+    def _cancel(self, order, **why):
+        try:
+            cancel_order(order.pk, by=Cancellation.By.MILL, staff=self.request.user, **why)
+        except PaymentRefused as exc:
+            return self._refused(str(exc))
+        return self._read_again(order)
+
+    @extend_schema(
+        request=StaffOrderCancelSerializer,
+        responses={
+            200: StaffOrderSerializer, 400: StaffDetailSerializer,
+            401: StaffDetailSerializer, 403: StaffDetailSerializer,
+        },
+    )
+    @action(detail=True, methods=['post'])
+    def cancel(self, request, pk=None):
+        """Cancel an order until it is shipped: stock and online money go back.
+
+        A repeat changes nothing. `refund_due` says what Razorpay has not taken on yet.
+        """
+        order = self.get_object()
+        serializer = StaffOrderCancelSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._cancel(order, **serializer.validated_data)
+
+    @extend_schema(
+        request=None,
+        responses={
+            200: StaffOrderSerializer, 400: StaffDetailSerializer,
+            401: StaffDetailSerializer, 403: StaffDetailSerializer,
+        },
+    )
+    @action(detail=True, methods=['post'], url_path='retry-refund')
+    def retry_refund(self, request, pk=None):
+        """Try the refund of a cancelled order again. Never sends more than is owed."""
+        order = self.get_object()
+        if order.status != Order.Status.CANCELLED:
+            return self._refused('Only a cancelled order is refunded this way.')
+        give_back(order.pk, after_failure=True, staff=request.user)
+        return self._read_again(order)
 
     @extend_schema(
         request=StaffRefundCreateSerializer,

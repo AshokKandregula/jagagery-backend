@@ -118,6 +118,9 @@ RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
 # The secret being replaced, kept while Razorpay may still sign with it.
 RAZORPAY_WEBHOOK_SECRET_PREVIOUS = os.environ.get('RAZORPAY_WEBHOOK_SECRET_PREVIOUS', '')
 RAZORPAY_CURRENCY = os.environ.get('RAZORPAY_CURRENCY', 'INR')
+# Fill the customer's phone number in on Razorpay's window. Personal data: turn it on
+# only once the privacy page names Razorpay.
+RAZORPAY_SEND_PHONE = os.environ.get('RAZORPAY_SEND_PHONE', 'False') == 'True'
 
 # When running "python manage.py test", use a fast in-memory SQLite database
 # instead of PostgreSQL. WHY: the Django test runner creates a *separate* test
@@ -138,6 +141,7 @@ if 'test' in sys.argv:
     # No test may use the keys in a developer's .env, or it could reach Razorpay.
     RAZORPAY_KEY_ID = RAZORPAY_KEY_SECRET = ''
     RAZORPAY_WEBHOOK_SECRET = RAZORPAY_WEBHOOK_SECRET_PREVIOUS = ''
+    RAZORPAY_SEND_PHONE = False
 
 
 # Password validation

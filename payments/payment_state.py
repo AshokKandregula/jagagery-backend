@@ -20,6 +20,27 @@ class RefundState(TextChoices):
     SENT_BACK = 'SENT_BACK', 'Sent back'
 
 
+class CancelRefundState(TextChoices):
+    """Where the money of a cancelled order is."""
+
+    NOTHING_TO_REFUND = 'NOTHING_TO_REFUND', 'Nothing to refund'
+    BEING_ARRANGED = 'BEING_ARRANGED', 'Being arranged'
+    ON_ITS_WAY = 'ON_ITS_WAY', 'On its way'
+    SENT_BACK = 'SENT_BACK', 'Sent back'
+
+
+def cancel_refund_state(
+    *, received_paise: int, on_its_way_paise: int, sent_back_paise: int,
+) -> CancelRefundState:
+    if received_paise == 0:
+        return CancelRefundState.NOTHING_TO_REFUND
+    if sent_back_paise >= received_paise:
+        return CancelRefundState.SENT_BACK
+    if sent_back_paise + on_its_way_paise >= received_paise:
+        return CancelRefundState.ON_ITS_WAY
+    return CancelRefundState.BEING_ARRANGED
+
+
 def payment_state(
     *, amount: Decimal, is_paid: bool, is_cash: bool, holds_money: bool,
     is_unpaid_online: bool, may_be_paid: bool, is_cancelled: bool, is_delivered: bool,

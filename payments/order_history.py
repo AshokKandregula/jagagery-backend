@@ -1,7 +1,7 @@
 """What a customer sees of their past orders: the list, and how one order is paid.
 
 It lives here because a row needs the order and its payment, and `orders` does not know
-about payments. Everything is read-only.
+about payments. Everything is read-only; `order_changes.py` holds what a customer can change.
 
   GET /api/order-history/            -> your own orders, a page at a time
   GET /api/orders/{order_id}/payment/ -> how one of them is paid
@@ -18,15 +18,21 @@ from accounts.authentication import CustomerTokenAuthentication
 from catalog.models import ProductVariant
 from orders.models import Order, OrderItem
 
-from .models import Payment, PaymentAttempt, PaymentRefund, handling_fee_for, may_be_paid
+from .ledger import REAL_REFUNDS
+from .models import (
+    COD_HANDLING_FEE,
+    Payment,
+    PaymentAttempt,
+    PaymentRefund,
+    handling_fee_for,
+    may_be_paid,
+    may_switch_to_cash,
+)
 from .payment_state import PaymentState, RefundState, payment_state
 from .serializers import PaymentErrorSerializer
 
 PAGE_SIZE = 10
 LONGEST_ID = 18   # digits; a longer marker is damaged and is ignored
-
-# What Razorpay took on. One that failed or has no answer yet is an alert for staff.
-REAL_REFUNDS = [PaymentRefund.Status.PENDING, PaymentRefund.Status.PROCESSED]
 
 
 class OrderCost:
@@ -137,6 +143,34 @@ class OrderPaymentSerializer(serializers.Serializer):
     paid_at = serializers.DateTimeField(allow_null=True)
     reference = serializers.CharField(allow_blank=True)
     refunds = OrderRefundSerializer(many=True)
+    cash_on_delivery_amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, allow_null=True,
+        help_text='What it costs in cash, the fee included; null unless you can switch to it.',
+    )
+
+
+def order_payment_answer(order: Order) -> Response:
+    """How this order is paid, as the customer sees it."""
+    cost = OrderCost(order)
+    cost.refunds = PaymentRefund.objects.filter(
+        attempt__payment__order=order, status__in=REAL_REFUNDS,
+    ).order_by('created_at', 'id')
+    can_switch = may_switch_to_cash(order)
+    cost.cash_on_delivery_amount = order.total + COD_HANDLING_FEE if can_switch else None
+    return Response(OrderPaymentSerializer(cost).data)
+
+
+def own_order(request, order_id: int) -> Order | None:
+    return (
+        Order.objects.filter(id=order_id, customer=request.user).select_related('payment').first()
+    )
+
+
+def order_not_found() -> Response:
+    return Response(
+        PaymentErrorSerializer({'detail': 'Order not found.'}).data,
+        status=status.HTTP_404_NOT_FOUND,
+    )
 
 
 def bought_products(order: Order) -> list[dict]:
@@ -198,17 +232,5 @@ class OrderPaymentView(APIView):
     })
     def get(self, request, order_id):
         """How one of your own orders is paid, with its fee and refunds."""
-        order = (
-            Order.objects.filter(id=order_id, customer=request.user)
-            .select_related('payment').first()
-        )
-        if order is None:
-            return Response(
-                PaymentErrorSerializer({'detail': 'Order not found.'}).data,
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        cost = OrderCost(order)
-        cost.refunds = PaymentRefund.objects.filter(
-            attempt__payment__order=order, status__in=REAL_REFUNDS,
-        ).order_by('created_at', 'id')
-        return Response(OrderPaymentSerializer(cost).data)
+        order = own_order(request, order_id)
+        return order_not_found() if order is None else order_payment_answer(order)

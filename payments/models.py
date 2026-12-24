@@ -61,7 +61,8 @@ class Payment(models.Model):
     def can_be_paid_now(self):
         """True if the customer may open the Razorpay window for this payment."""
         return (
-            self.razorpay_order_id is not None
+            self.provider == self.Provider.RAZORPAY
+            and self.razorpay_order_id is not None
             and self.status != self.Status.PAID
             and may_be_paid(self.order)
             and not self.has_authorized_attempt
@@ -77,6 +78,14 @@ def may_be_paid(order) -> bool:
     """An order can be paid until it is cancelled or its time to pay has passed."""
     in_time = order.payment_due_at is None or timezone.now() < order.payment_due_at
     return order.status == Order.Status.PENDING and in_time
+
+
+def may_switch_to_cash(order) -> bool:
+    """An unpaid online order can become cash on delivery, unless a bank holds its money."""
+    if order.payment_due_at is None or not may_be_paid(order):
+        return False
+    payment = Payment.objects.filter(order=order).first()
+    return payment is None or not payment.has_authorized_attempt
 
 
 class PaymentAttemptQuerySet(models.QuerySet):
@@ -102,6 +111,10 @@ class PaymentAttemptQuerySet(models.QuerySet):
             .annotate(owed_paise=F('amount_paise') - already_back)
             .filter(owed_paise__gt=0)
         )
+
+    def without_a_failed_refund(self):
+        """Leaves out money whose refund Razorpay refused: a person decides about that."""
+        return self.exclude(refunds__status=PaymentRefund.Status.FAILED)
 
 
 class PaymentAttempt(models.Model):

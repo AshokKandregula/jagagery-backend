@@ -8,6 +8,7 @@ from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator, UniqueValidator
 
@@ -21,9 +22,12 @@ from catalog.models import (
     ProductVariant,
 )
 from compliance.models import LabReport, LotOrigin, ProductionStep
-from orders.models import Coupon, Order, WholesaleQuote
+from orders.cancellation import MILL_REASONS
+from orders.models import Cancellation, Coupon, Order, WholesaleQuote
+from orders.serializers import OrderReadSerializer, WholesaleQuoteSerializer
+from payments.cancel import OrderMoney
 from payments.models import PaymentRefund
-from orders.serializers import WholesaleQuoteSerializer
+from payments.payment_state import CancelRefundState
 
 
 User = get_user_model()
@@ -135,6 +139,82 @@ class StaffOrderStatusSerializer(serializers.Serializer):
     """
 
     status = serializers.ChoiceField(choices=Order.Status.choices)
+
+
+class StaffOrderCancelSerializer(serializers.Serializer):
+    """Why the mill cancels an order. Another reason needs a note that says which."""
+
+    reason = serializers.ChoiceField(choices=[(r.value, r.label) for r in MILL_REASONS])
+    note = serializers.CharField(
+        max_length=200, required=False, allow_blank=True, default='',
+        help_text='Only staff see it.',
+    )
+
+    def validate(self, attrs):
+        if attrs['reason'] == Cancellation.Reason.OTHER and not attrs['note']:
+            raise serializers.ValidationError({'note': 'Say in a few words what the reason is.'})
+        return attrs
+
+
+class StaffCancellationSerializer(serializers.ModelSerializer):
+    """Who cancelled an order, when and why."""
+
+    cancelled_by_display = serializers.CharField(source='get_cancelled_by_display', read_only=True)
+    staff_name = serializers.SerializerMethodField(help_text='Empty unless staff cancelled it.')
+    reason_display = serializers.CharField(source='get_reason_display', read_only=True)
+    cancelled_at = serializers.DateTimeField(source='created_at', read_only=True)
+
+    class Meta:
+        model = Cancellation
+        fields = [
+            'cancelled_by', 'cancelled_by_display', 'staff_name', 'reason', 'reason_display',
+            'note', 'cancelled_at',
+        ]
+
+    def get_staff_name(self, obj) -> str:
+        return (obj.staff.first_name or obj.staff.username) if obj.staff else ''
+
+
+class StaffOrderSerializer(OrderReadSerializer):
+    """An order as the mill sees it: with its cancel and what is still to be refunded."""
+
+    cancellation = serializers.SerializerMethodField(
+        help_text='Null for a live order and for one cancelled before this was recorded.',
+    )
+    refund_state = serializers.SerializerMethodField(help_text='Null until cancelled.')
+    refund_state_display = serializers.SerializerMethodField()
+    refund_due = serializers.SerializerMethodField(
+        help_text='What Razorpay has not taken on yet for a cancelled order, in rupees.',
+    )
+
+    class Meta(OrderReadSerializer.Meta):
+        fields = [
+            *OrderReadSerializer.Meta.fields,
+            'cancellation', 'refund_state', 'refund_state_display', 'refund_due',
+        ]
+
+    @staticmethod
+    def _money(order):
+        return OrderMoney.of(order) if order.status == Order.Status.CANCELLED else None
+
+    @extend_schema_field(StaffCancellationSerializer(allow_null=True))
+    def get_cancellation(self, obj):
+        record = getattr(obj, 'cancellation', None)
+        return StaffCancellationSerializer(record).data if record else None
+
+    @extend_schema_field(serializers.ChoiceField(choices=CancelRefundState.choices, allow_null=True))
+    def get_refund_state(self, obj):
+        money = self._money(obj)
+        return money.refund_state.value if money else None
+
+    def get_refund_state_display(self, obj) -> str:
+        money = self._money(obj)
+        return money.refund_state.label if money else ''
+
+    @extend_schema_field(serializers.DecimalField(max_digits=10, decimal_places=2))
+    def get_refund_due(self, obj):
+        money = self._money(obj)
+        return str(money.not_taken_on) if money else '0.00'
 
 
 class StaffRefundCreateSerializer(serializers.Serializer):

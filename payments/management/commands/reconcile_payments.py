@@ -15,7 +15,11 @@ from payments.attention import payments_needing_attention
 from payments.gateway import GatewayError
 from payments.ledger import ask_razorpay, release_unpaid_order
 from payments.models import Payment, PaymentAttempt, PaymentRefund
-from payments.refunds import follow_up_refunds
+from payments.refunds import (
+    follow_up_refunds,
+    give_back,
+    orders_that_give_back_by_themselves,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +38,7 @@ class Command(BaseCommand):
             order.code for order in self._orders_to_check() if not self._settle(order)
         ]
         unchecked += self._follow_up_refunds()
+        self._give_back_late_money()
         for order, problem in payments_needing_attention():
             self.stdout.write(f'{order.code} {problem}')
         if unchecked:
@@ -86,3 +91,13 @@ class Command(BaseCommand):
                 logger.error('Order %s: its refunds could not be checked. %s', code, exc)
                 unchecked.append(code)
         return unchecked
+
+    def _give_back_late_money(self):
+        """Money of cancelled orders and of those now paid in cash, and its unanswered refunds."""
+        owed = PaymentAttempt.objects.to_give_back().without_a_failed_refund()
+        unanswered = PaymentAttempt.objects.filter(refunds__status=PaymentRefund.Status.REQUESTED)
+        for order in orders_that_give_back_by_themselves().filter(
+            Q(payment__attempts__in=owed.values('pk'))
+            | Q(payment__attempts__in=unanswered.values('pk')),
+        ).distinct():
+            give_back(order.pk)

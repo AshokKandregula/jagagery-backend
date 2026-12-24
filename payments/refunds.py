@@ -1,4 +1,7 @@
-"""Refunds asked for by staff: reserve the amount under a lock, then ask Razorpay.
+"""Refunds: reserve the amount under a lock, then ask Razorpay.
+
+Staff ask for one with `refund_order`. Money that is not ours to keep, of a cancelled
+order or of one switched to cash on delivery, goes back with `give_back`.
 
 The row is stored before Razorpay is called and counts against what is left, so two
 refunds at once can never return more than was paid. A request repeated with its key
@@ -8,9 +11,10 @@ continues the same refund.
 import logging
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from orders.models import Order
@@ -71,6 +75,70 @@ def follow_up_refunds(attempt: PaymentAttempt) -> None:
     """Learn how this payment's open refunds ended, and close those Razorpay never made."""
     ask_razorpay_about_refunds(attempt)
     _give_up(attempt.refunds.filter(created_at__lt=timezone.now() - LOST_AFTER))
+
+
+def reserve_what_is_owed(order: Order, *, after_failure: bool, staff=None) -> list[PaymentRefund]:
+    """Write a refund for all money of this order that is not ours to keep.
+
+    Call it while the order's row is locked, and `send_refunds` after the commit.
+    `after_failure` also tries again what Razorpay refused before.
+    """
+    owed = PaymentAttempt.objects.filter(payment__order=order).to_give_back()
+    if not after_failure:
+        owed = owed.without_a_failed_refund()
+    return [
+        attempt.refunds.create(
+            idempotency_key=f'cancel-{uuid4().hex}', amount_paise=attempt.owed_paise,
+            reason='Money of a cancelled order or a changed payment method', requested_by=staff,
+        )
+        for attempt in owed
+    ]
+
+
+def send_refunds(refunds: list[PaymentRefund], *, is_new: bool = True) -> None:
+    """Ask Razorpay for each. One that does not work stays on record as an alert for staff."""
+    for refund in refunds:
+        try:
+            _send(refund, is_new)
+        except gateway.GatewayError as exc:
+            logger.error('Refund %s is not settled. %s', refund.pk, exc)
+
+
+def give_back(order_pk: int, *, after_failure: bool = False, staff=None) -> None:
+    """Send back what this order still owes, and repeat refunds that got no answer.
+
+    Only for a cancelled order or one now paid in cash; for any other it does nothing.
+    """
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(pk=order_pk)
+        is_cash = order.payment_method == Order.PaymentMethod.COD
+        if order.status != Order.Status.CANCELLED and not is_cash:
+            return
+        unanswered = list(PaymentRefund.objects.filter(
+            attempt__payment__order=order, status=PaymentRefund.Status.REQUESTED,
+            updated_at__lt=timezone.now() - ONE_TRY,
+        ))
+        for refund in unanswered:
+            refund.save(update_fields=['updated_at'])
+        reserved = reserve_what_is_owed(order, after_failure=after_failure, staff=staff)
+    send_refunds(unanswered, is_new=False)
+    send_refunds(reserved)
+
+
+def orders_that_give_back_by_themselves():
+    """Orders whose late money is refunded without a person.
+
+    Not those cancelled before cancels were recorded: staff may have paid them back by hand.
+    """
+    return Order.objects.filter(
+        Q(cancellation__isnull=False) | Q(payment_method=Order.PaymentMethod.COD),
+    )
+
+
+def give_back_late_money(order_pk: int) -> None:
+    """Call it after an online payment was recorded, outside its transaction."""
+    if orders_that_give_back_by_themselves().filter(pk=order_pk).exists():
+        give_back(order_pk)
 
 
 @transaction.atomic

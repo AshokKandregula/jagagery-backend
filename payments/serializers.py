@@ -16,6 +16,10 @@ class RazorpayCheckoutSerializer(serializers.Serializer):
     razorpay_order_id = serializers.CharField()
     amount_paise = serializers.IntegerField()
     currency = serializers.CharField()
+    contact = serializers.CharField(
+        required=False,
+        help_text="The customer's phone number to fill in; left out unless the shop allows it.",
+    )
 
 
 class PaymentSerializer(serializers.ModelSerializer):
@@ -36,12 +40,15 @@ class PaymentSerializer(serializers.ModelSerializer):
     def get_checkout(self, obj):
         if not obj.can_be_paid_now:
             return None
-        return RazorpayCheckoutSerializer({
+        checkout = {
             'key_id': settings.RAZORPAY_KEY_ID,
             'razorpay_order_id': obj.razorpay_order_id,
             'amount_paise': to_paise(obj.amount),
             'currency': obj.currency,
-        }).data
+        }
+        if settings.RAZORPAY_SEND_PHONE:
+            checkout['contact'] = obj.order.customer.phone
+        return RazorpayCheckoutSerializer(checkout).data
 
 
 class PaymentCreateSerializer(serializers.Serializer):

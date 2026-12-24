@@ -131,13 +131,15 @@ class ReconcilePaymentsTests(RazorpayTestCase):
         self.run_command()
         self.assertEqual(InventoryItem.objects.get().quantity, 2)
 
-    def test_money_that_arrived_after_the_release_is_found_and_reported(self):
+    def test_money_that_arrived_after_the_release_is_found_and_refunded_once(self):
         self.start(self.order)
         self.let_time_pass(16)
         self.run_command()
         self.razorpay.pay('order_1')
-        output = self.run_command()
-        self.assertIn(f'{self.order.code} needs a refund of ₹427.00', output)
+        for _ in range(2):
+            self.assertNotIn('needs a refund', self.run_command())
+            [refund] = self.razorpay.refunds.values()
+            self.assertEqual((refund['payment_id'], refund['amount']), ('pay_1', 42700))
         self.assertEqual(self.state(), ('CANCELLED', 10))
 
     def test_refunds_are_followed_without_a_webhook(self):

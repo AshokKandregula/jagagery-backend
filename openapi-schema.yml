@@ -364,6 +364,130 @@ paths:
               schema:
                 $ref: '#/components/schemas/OrderConflict'
           description: ''
+  /api/orders/{order_id}/cancellation/:
+    get:
+      operationId: api_orders_cancellation_retrieve
+      description: Whether your order can be cancelled and what goes back; or how
+        its cancel went.
+      parameters:
+      - in: path
+        name: order_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderCancellation'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+    post:
+      operationId: api_orders_cancellation_create
+      description: Cancel the whole order until the mill packs it. A repeat changes
+        nothing.
+      parameters:
+      - in: path
+        name: order_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCancel'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OrderCancel'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OrderCancel'
+        required: true
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderCancellation'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+  /api/orders/{order_id}/cash-on-delivery/:
+    post:
+      operationId: api_orders_cash_on_delivery_create
+      description: Switch to cash on delivery, with its fee. A repeat changes nothing.
+      parameters:
+      - in: path
+        name: order_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPayment'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
   /api/orders/{order_id}/payment/:
     get:
       operationId: api_orders_payment_retrieve
@@ -1475,7 +1599,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/OrderRead'
+                  $ref: '#/components/schemas/StaffOrder'
           description: ''
   /api/staff/orders/{id}/:
     get:
@@ -1506,7 +1630,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrderRead'
+                $ref: '#/components/schemas/StaffOrder'
           description: ''
     put:
       operationId: api_staff_orders_update
@@ -1540,7 +1664,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrderRead'
+                $ref: '#/components/schemas/StaffOrder'
           description: ''
     patch:
       operationId: api_staff_orders_partial_update
@@ -1566,13 +1690,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PatchedOrderRead'
+              $ref: '#/components/schemas/PatchedStaffOrder'
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/PatchedOrderRead'
+              $ref: '#/components/schemas/PatchedStaffOrder'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/PatchedOrderRead'
+              $ref: '#/components/schemas/PatchedStaffOrder'
       security:
       - StaffTokenAuth: []
       - TokenAuth: []
@@ -1581,7 +1705,63 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrderRead'
+                $ref: '#/components/schemas/StaffOrder'
+          description: ''
+  /api/staff/orders/{id}/cancel/:
+    post:
+      operationId: api_staff_orders_cancel_create
+      description: |-
+        Cancel an order until it is shipped: stock and online money go back.
+
+        A repeat changes nothing. `refund_due` says what Razorpay has not taken on yet.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this order.
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffOrderCancel'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffOrderCancel'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffOrderCancel'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffOrder'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
           description: ''
   /api/staff/orders/{id}/refund/:
     post:
@@ -1644,6 +1824,48 @@ paths:
                 $ref: '#/components/schemas/StaffDetail'
           description: ''
         '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+  /api/staff/orders/{id}/retry-refund/:
+    post:
+      operationId: api_staff_orders_retry_refund_create
+      description: Try the refund of a cancelled order again. Never sends more than
+        is owed.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this order.
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffOrder'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
           content:
             application/json:
               schema:
@@ -2271,6 +2493,41 @@ components:
       - phone
       - pincode
       - state
+    CancelReason:
+      type: object
+      description: A reason to choose from.
+      properties:
+        code:
+          $ref: '#/components/schemas/CodeEnum'
+        label:
+          type: string
+      required:
+      - code
+      - label
+    CancelledByEnum:
+      enum:
+      - CUSTOMER
+      - MILL
+      - SHOP
+      type: string
+      description: |-
+        * `CUSTOMER` - The customer
+        * `MILL` - The mill
+        * `SHOP` - Automatic
+    CodeEnum:
+      enum:
+      - CHANGED_MIND
+      - ORDERED_BY_MISTAKE
+      - WRONG_DETAILS
+      - TOO_SLOW
+      - OTHER
+      type: string
+      description: |-
+        * `CHANGED_MIND` - I changed my mind
+        * `ORDERED_BY_MISTAKE` - I ordered by mistake
+        * `WRONG_DETAILS` - The address or phone number is wrong
+        * `TOO_SLOW` - It takes too long
+        * `OTHER` - Another reason
     CurrentLot:
       type: object
       description: Typed public lot proof shared by product and variant responses.
@@ -2368,6 +2625,9 @@ components:
         * `SUGARCANE` - Sugarcane
         * `PALM` - Palm
         * `COCONUT` - Coconut
+    NullEnum:
+      enum:
+      - null
     Offer:
       type: object
       description: What a shopper may know about an advertised coupon — no id, no
@@ -2396,6 +2656,61 @@ components:
       - code
       - min_subtotal
       - percent_off
+    OrderCancel:
+      type: object
+      description: Body to cancel an order.
+      properties:
+        reason:
+          $ref: '#/components/schemas/Reason713Enum'
+      required:
+      - reason
+    OrderCancellation:
+      type: object
+      description: Whether an order can be cancelled, and what happened if it was.
+      properties:
+        can_cancel:
+          type: boolean
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/CancelReason'
+          description: Empty when it cannot be cancelled.
+        refund_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: 'Before: what a cancel would send back now. After: all that
+            goes back.'
+        refund_state:
+          nullable: true
+          description: |-
+            Null until cancelled.
+
+            * `NOTHING_TO_REFUND` - Nothing to refund
+            * `BEING_ARRANGED` - Being arranged
+            * `ON_ITS_WAY` - On its way
+            * `SENT_BACK` - Sent back
+          oneOf:
+          - $ref: '#/components/schemas/RefundStateEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        refund_state_display:
+          type: string
+        cancelled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Also null for an order cancelled before this was recorded.
+        cancelled_text:
+          type: string
+          description: Who cancelled it, in words; empty until cancelled.
+      required:
+      - can_cancel
+      - cancelled_at
+      - cancelled_text
+      - reasons
+      - refund_amount
+      - refund_state
+      - refund_state_display
     OrderConflict:
       type: object
       description: Why the order was not placed, fit to show to the customer.
@@ -2619,8 +2934,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrderRefund'
+        cash_on_delivery_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          nullable: true
+          description: What it costs in cash, the fee included; null unless you can
+            switch to it.
       required:
       - amount
+      - cash_on_delivery_amount
       - handling_fee
       - paid_at
       - payment_state
@@ -2805,79 +3128,6 @@ components:
         state:
           type: string
           maxLength: 80
-    PatchedOrderRead:
-      type: object
-      properties:
-        id:
-          type: integer
-          readOnly: true
-        code:
-          type: string
-          maxLength: 20
-        status:
-          $ref: '#/components/schemas/Status74dEnum'
-        status_display:
-          type: string
-          readOnly: true
-        payment_method:
-          $ref: '#/components/schemas/PaymentMethodEnum'
-        ship_name:
-          type: string
-          maxLength: 120
-        ship_phone:
-          type: string
-          maxLength: 20
-        ship_line:
-          type: string
-          maxLength: 255
-        ship_city:
-          type: string
-          maxLength: 80
-        ship_pincode:
-          type: string
-          maxLength: 10
-        ship_state:
-          type: string
-          maxLength: 80
-        subtotal:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
-        discount:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
-        shipping:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
-        tax:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
-        total:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
-        coupon_code:
-          type: string
-          maxLength: 30
-        reserved_kg:
-          type: string
-          readOnly: true
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/OrderItemRead'
-          readOnly: true
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-        payment_due_at:
-          type: string
-          format: date-time
-          nullable: true
     PatchedStaffCoupon:
       type: object
       description: A discount code (percentage OR flat amount off, with a minimum
@@ -3005,6 +3255,105 @@ components:
         farms:
           type: string
           maxLength: 255
+    PatchedStaffOrder:
+      type: object
+      description: 'An order as the mill sees it: with its cancel and what is still
+        to be refunded.'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 20
+        status:
+          $ref: '#/components/schemas/Status74dEnum'
+        status_display:
+          type: string
+          readOnly: true
+        payment_method:
+          $ref: '#/components/schemas/PaymentMethodEnum'
+        ship_name:
+          type: string
+          maxLength: 120
+        ship_phone:
+          type: string
+          maxLength: 20
+        ship_line:
+          type: string
+          maxLength: 255
+        ship_city:
+          type: string
+          maxLength: 80
+        ship_pincode:
+          type: string
+          maxLength: 10
+        ship_state:
+          type: string
+          maxLength: 80
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        discount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        shipping:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        tax:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        coupon_code:
+          type: string
+          maxLength: 30
+        reserved_kg:
+          type: string
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemRead'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          nullable: true
+        cancellation:
+          allOf:
+          - $ref: '#/components/schemas/StaffCancellation'
+          nullable: true
+          readOnly: true
+          description: Null for a live order and for one cancelled before this was
+            recorded.
+        refund_state:
+          description: Null until cancelled.
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/RefundStateEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        refund_state_display:
+          type: string
+          readOnly: true
+        refund_due:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+          description: What Razorpay has not taken on yet for a cancelled order, in
+            rupees.
     PatchedStaffProductionStep:
       type: object
       description: One stop in the lot's making (the cane -> block log).
@@ -3336,6 +3685,10 @@ components:
           type: integer
         currency:
           type: string
+        contact:
+          type: string
+          description: The customer's phone number to fill in; left out unless the
+            shop allows it.
       required:
       - amount_paise
       - currency
@@ -3349,6 +3702,32 @@ components:
           $ref: '#/components/schemas/OutcomeEnum'
       required:
       - outcome
+    Reason713Enum:
+      enum:
+      - CHANGED_MIND
+      - ORDERED_BY_MISTAKE
+      - WRONG_DETAILS
+      - TOO_SLOW
+      - OTHER
+      type: string
+      description: |-
+        * `CHANGED_MIND` - I changed my mind
+        * `ORDERED_BY_MISTAKE` - I ordered by mistake
+        * `WRONG_DETAILS` - The address or phone number is wrong
+        * `TOO_SLOW` - It takes too long
+        * `OTHER` - Another reason
+    RefundStateEnum:
+      enum:
+      - NOTHING_TO_REFUND
+      - BEING_ARRANGED
+      - ON_ITS_WAY
+      - SENT_BACK
+      type: string
+      description: |-
+        * `NOTHING_TO_REFUND` - Nothing to refund
+        * `BEING_ARRANGED` - Being arranged
+        * `ON_ITS_WAY` - On its way
+        * `SENT_BACK` - Sent back
     StaffAuthResponse:
       type: object
       description: Shared success envelope returned by staff signup and sign-in.
@@ -3409,6 +3788,64 @@ components:
       description: |-
         * `OPEN` - Open
         * `CLOSED` - Closed
+    StaffCancellation:
+      type: object
+      description: Who cancelled an order, when and why.
+      properties:
+        cancelled_by:
+          $ref: '#/components/schemas/CancelledByEnum'
+        cancelled_by_display:
+          type: string
+          readOnly: true
+        staff_name:
+          type: string
+          readOnly: true
+          description: Empty unless staff cancelled it.
+        reason:
+          $ref: '#/components/schemas/StaffCancellationReasonEnum'
+        reason_display:
+          type: string
+          readOnly: true
+        note:
+          type: string
+          maxLength: 200
+        cancelled_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - cancelled_at
+      - cancelled_by
+      - cancelled_by_display
+      - reason
+      - reason_display
+      - staff_name
+    StaffCancellationReasonEnum:
+      enum:
+      - CHANGED_MIND
+      - ORDERED_BY_MISTAKE
+      - WRONG_DETAILS
+      - TOO_SLOW
+      - CUSTOMER_ASKED
+      - OUT_OF_STOCK
+      - CANNOT_DELIVER
+      - OTHER
+      - NOT_GIVEN
+      - NOT_PAID
+      - REFUNDED
+      type: string
+      description: |-
+        * `CHANGED_MIND` - I changed my mind
+        * `ORDERED_BY_MISTAKE` - I ordered by mistake
+        * `WRONG_DETAILS` - The address or phone number is wrong
+        * `TOO_SLOW` - It takes too long
+        * `CUSTOMER_ASKED` - The customer asked for it
+        * `OUT_OF_STOCK` - Not enough stock
+        * `CANNOT_DELIVER` - We cannot deliver there
+        * `OTHER` - Another reason
+        * `NOT_GIVEN` - No reason given
+        * `NOT_PAID` - Not paid in time
+        * `REFUNDED` - Refunded in full
     StaffCoupon:
       type: object
       description: A discount code (percentage OR flat amount off, with a minimum
@@ -3792,6 +4229,147 @@ components:
       - purity_note
       - remaining_kg
       - status
+    StaffOrder:
+      type: object
+      description: 'An order as the mill sees it: with its cancel and what is still
+        to be refunded.'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 20
+        status:
+          $ref: '#/components/schemas/Status74dEnum'
+        status_display:
+          type: string
+          readOnly: true
+        payment_method:
+          $ref: '#/components/schemas/PaymentMethodEnum'
+        ship_name:
+          type: string
+          maxLength: 120
+        ship_phone:
+          type: string
+          maxLength: 20
+        ship_line:
+          type: string
+          maxLength: 255
+        ship_city:
+          type: string
+          maxLength: 80
+        ship_pincode:
+          type: string
+          maxLength: 10
+        ship_state:
+          type: string
+          maxLength: 80
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        discount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        shipping:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        tax:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        coupon_code:
+          type: string
+          maxLength: 30
+        reserved_kg:
+          type: string
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemRead'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          nullable: true
+        cancellation:
+          allOf:
+          - $ref: '#/components/schemas/StaffCancellation'
+          nullable: true
+          readOnly: true
+          description: Null for a live order and for one cancelled before this was
+            recorded.
+        refund_state:
+          description: Null until cancelled.
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/RefundStateEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        refund_state_display:
+          type: string
+          readOnly: true
+        refund_due:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+          description: What Razorpay has not taken on yet for a cancelled order, in
+            rupees.
+      required:
+      - cancellation
+      - created_at
+      - id
+      - items
+      - refund_due
+      - refund_state
+      - refund_state_display
+      - reserved_kg
+      - ship_city
+      - ship_line
+      - ship_name
+      - ship_phone
+      - ship_pincode
+      - ship_state
+      - status_display
+    StaffOrderCancel:
+      type: object
+      description: Why the mill cancels an order. Another reason needs a note that
+        says which.
+      properties:
+        reason:
+          $ref: '#/components/schemas/StaffOrderCancelReasonEnum'
+        note:
+          type: string
+          default: ''
+          description: Only staff see it.
+          maxLength: 200
+      required:
+      - reason
+    StaffOrderCancelReasonEnum:
+      enum:
+      - CUSTOMER_ASKED
+      - OUT_OF_STOCK
+      - CANNOT_DELIVER
+      - OTHER
+      type: string
+      description: |-
+        * `CUSTOMER_ASKED` - The customer asked for it
+        * `OUT_OF_STOCK` - Not enough stock
+        * `CANNOT_DELIVER` - We cannot deliver there
+        * `OTHER` - Another reason
     StaffOrderStatus:
       type: object
       description: |-
