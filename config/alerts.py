@@ -5,6 +5,7 @@ addresses, so neither is written to the log or mailed.
 """
 
 import logging
+import sys
 import time
 import traceback
 
@@ -55,17 +56,17 @@ class AlertEmailHandler(logging.Handler):
         try:
             subject = f'[Shop server] {record.getMessage()}'.splitlines()[0][:150]
             send_mail(subject, self.format(record), None, settings.ALERT_EMAILS)
+            self._last_sent[_place(record)] = self._clock()
         except Exception:
-            self.handleError(record)   # to the server's own log; an alert must not break a request
+            self.handleError(record)   # an alert must not break a request
+
+    def handleError(self, record):
+        # The standard one prints every message in the chain, a customer's row included.
+        print(f'An alert could not be mailed.\n{describe_error(sys.exception())}', file=sys.stderr)
 
     def _was_sent_lately(self, record):
-        now = self._clock()
-        place = _place(record)
-        last = self._last_sent.get(place)
-        if last is not None and now - last < QUIET_SECONDS:
-            return True
-        self._last_sent[place] = now
-        return False
+        last = self._last_sent.get(_place(record))
+        return last is not None and self._clock() - last < QUIET_SECONDS
 
 
 def _place(record):
@@ -73,6 +74,7 @@ def _place(record):
     frames = traceback.extract_tb(error.__traceback__) if error else []
     if frames:
         return type(error).__name__, frames[-1].filename, frames[-1].lineno
-    # Django reports every failed answer from one line, so the address tells them apart.
-    address = getattr(getattr(record, 'request', None), 'path', '')
-    return record.pathname, record.lineno, address
+    # One line of Django reports every failed answer: the kind of address tells them apart, not
+    # the address, or an outage would mail once per order. Our own lines name one order each.
+    match = getattr(getattr(record, 'request', None), 'resolver_match', None)
+    return record.pathname, record.lineno, match.route if match else record.getMessage()

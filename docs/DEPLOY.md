@@ -16,12 +16,14 @@ What the backend needs from any host. An empty setting means its default.
 | `HSTS_SECONDS` | How long browsers refuse plain HTTP | `3600` |
 | `CSRF_TRUSTED_ORIGINS` | Only if signing in at `/admin/` fails with a CSRF error: `https://mill.example.com` | none |
 | `STATIC_ROOT` | Where `collectstatic` puts the files of `/admin/` | `staticfiles/` |
-| `ALERT_EMAILS` | Who gets error emails, with commas | none, errors are only in the log |
+| `ALERT_EMAILS` | Who gets error emails, with commas | none, errors are only in the log. Needs `EMAIL_HOST` |
 | `ALERT_FROM_EMAIL` | The sender your mail service allows | `webmaster@localhost` |
 | `EMAIL_HOST` `EMAIL_PORT` `EMAIL_HOST_USER` `EMAIL_HOST_PASSWORD` `EMAIL_USE_TLS` | The mail service | port `587`, TLS on |
 | `RAZORPAY_*` | See `docs/AGENT-GUIDE.md`, Online payments | online payment is off |
 
 - A page that redirects to itself for ever means `TRUST_PROXY_HTTPS` is missing.
+- A host that asks a health address by an internal number (`http://10.0.0.5/...`) gets 400: let it send one of your
+  addresses as the `Host`, or add that number to `ALLOWED_HOSTS`. Never use `*`.
 - Raise `HSTS_SECONDS` to `2592000` (30 days) after a few good weeks. It covers every subdomain and cannot be taken
   back, so stay below a year.
 - Connect to PostgreSQL directly, not through a pooler in transaction mode: the payment check needs its own connection.
@@ -85,4 +87,5 @@ To use it, set `DB_NAME=shop_restored` and restart. Try this once before opening
 ## Error emails
 
 An email names the kind of error, the address asked for and the lines of code. It leaves out the error's own message,
-because that can quote a customer's row. Each server process mails the same error at most once in ten minutes.
+because that can quote a customer's row. Each server process mails the same error at most once in ten minutes; a payment
+check started by cron is a new process, so it mails again each time until the cause is gone.

@@ -119,8 +119,8 @@ DATABASES = {
         'NAME': os.environ.get('DB_NAME'),            # database name  -> jagagery
         'USER': os.environ.get('DB_USER'),            # login user     -> jagagery_user
         'PASSWORD': os.environ.get('DB_PASSWORD'),    # user's password (from .env)
-        'HOST': os.environ.get('DB_HOST', 'localhost'),  # where Postgres runs
-        'PORT': os.environ.get('DB_PORT', '5432'),       # Postgres's port (default 5432)
+        'HOST': os.environ.get('DB_HOST') or 'localhost',  # where Postgres runs
+        'PORT': os.environ.get('DB_PORT') or '5432',       # Postgres's port (default 5432)
         'OPTIONS': {
             # A database reached over the internet needs 'require' or stricter.
             'sslmode': os.environ.get('DB_SSLMODE') or 'prefer',
@@ -136,7 +136,7 @@ RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '')
 RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
 # The secret being replaced, kept while Razorpay may still sign with it.
 RAZORPAY_WEBHOOK_SECRET_PREVIOUS = os.environ.get('RAZORPAY_WEBHOOK_SECRET_PREVIOUS', '')
-RAZORPAY_CURRENCY = os.environ.get('RAZORPAY_CURRENCY', 'INR')
+RAZORPAY_CURRENCY = os.environ.get('RAZORPAY_CURRENCY') or 'INR'
 
 # When running "python manage.py test", use a fast in-memory SQLite database
 # instead of PostgreSQL. WHY: the Django test runner creates a *separate* test
@@ -148,7 +148,8 @@ RAZORPAY_CURRENCY = os.environ.get('RAZORPAY_CURRENCY', 'INR')
 # postgres superuser  ->  ALTER ROLE jagagery_user CREATEDB;  and delete this block.
 import sys  # noqa: E402  (kept next to the code that uses it, for teaching clarity)
 
-if 'test' in sys.argv:
+TESTING = 'test' in sys.argv
+if TESTING:
     DATABASES['default'] = {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': ':memory:',   # ':memory:' = never written to disk
@@ -160,7 +161,7 @@ if 'test' in sys.argv:
 
 
 # HTTPS. On unless DEBUG is on; the test client speaks plain HTTP.
-HTTPS_ONLY = _switch('HTTPS_ONLY', default=not DEBUG) and 'test' not in sys.argv
+HTTPS_ONLY = _switch('HTTPS_ONLY', default=not DEBUG) and not TESTING
 SECURE_SSL_REDIRECT = HTTPS_ONLY
 # Hosts ask the health addresses over plain HTTP from inside their own network.
 SECURE_REDIRECT_EXEMPT = [r'^api/health/']
@@ -185,8 +186,10 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 EMAIL_USE_TLS = _switch('EMAIL_USE_TLS', default=True)
 EMAIL_TIMEOUT = 10
+if ALERT_EMAILS and not os.environ.get('EMAIL_HOST'):
+    raise ImproperlyConfigured('ALERT_EMAILS needs EMAIL_HOST, or no alert would ever arrive.')
 
-if not DEBUG and 'test' not in sys.argv:
+if not DEBUG and not TESTING:
     LOGGING = {
         'version': 1,
         'disable_existing_loggers': False,

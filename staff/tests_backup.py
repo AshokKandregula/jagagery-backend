@@ -4,9 +4,11 @@ The real tools run in staff/backup_restore_tests.py.
 """
 
 import subprocess
+from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.management import CommandError, call_command
@@ -16,7 +18,8 @@ from . import postgres_tools
 
 LIVE = {
     'ENGINE': 'django.db.backends.postgresql', 'NAME': 'shop', 'USER': 'shop_user',
-    'PASSWORD': 'not-a-real-password', 'HOST': 'db.example', 'PORT': '5432', 'OPTIONS': {},
+    'PASSWORD': 'not-a-real-password', 'HOST': 'db.example', 'PORT': '5432',
+    'OPTIONS': {'sslmode': 'require'},
 }
 
 
@@ -39,16 +42,11 @@ class FakeTools:
 
 class BackupTestCase(SimpleTestCase):
     def setUp(self):
-        folder = TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.folder = Path(folder.name)
+        self.folder = Path(self.enterContext(TemporaryDirectory()))
         self.tools = FakeTools()
-        self.use(patch.object(postgres_tools, 'live_database', return_value=LIVE))
-        self.use(patch.object(postgres_tools.subprocess, 'run', self.tools))
-
-    def use(self, patcher):
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        connection = SimpleNamespace(vendor='postgresql', settings_dict=LIVE)
+        self.enterContext(patch.object(postgres_tools, 'connection', connection))
+        self.enterContext(patch.object(postgres_tools.subprocess, 'run', self.tools))
 
     def files(self):
         return sorted(path.name for path in self.folder.iterdir())
@@ -67,11 +65,12 @@ class BackupDatabaseTests(BackupTestCase):
         self.assertIn(name, output)
         self.assertEqual((self.folder / name).stat().st_mode & 0o077, 0)
 
-    def test_the_password_is_not_on_the_command_line(self):
+    def test_the_password_and_the_encryption_go_through_the_environment(self):
         self.back_up()
         command, options = self.tools.calls[0]
         self.assertNotIn(LIVE['PASSWORD'], ' '.join(command))
         self.assertEqual(options['env']['PGPASSWORD'], LIVE['PASSWORD'])
+        self.assertEqual(options['env']['PGSSLMODE'], 'require')
 
     def test_a_failed_or_unreadable_backup_leaves_no_file_and_is_logged(self):
         for tool in ('pg_dump', 'pg_restore'):
@@ -82,14 +81,21 @@ class BackupDatabaseTests(BackupTestCase):
             self.assertEqual(self.files(), [])
 
     def test_only_old_backups_of_this_database_are_removed(self):
-        kept = ['notes.txt', 'other-20200101T000000Z.dump', 'shop-29990101T000000Z.dump']
-        for name in [*kept, 'shop-20200101T000000Z.dump']:
+        kept = ['notes.txt', 'other-20200101T000000Z.dump', 'shop-20260302T000000Z.dump']
+        gone = ['shop-20260228T000000Z.dump', 'shop-20260227T000000Z.partial']
+        for name in [*kept, *gone]:
             (self.folder / name).touch()
-        self.back_up(keep_days=14)
-        left = self.files()
-        self.assertNotIn('shop-20200101T000000Z.dump', left)
-        self.assertEqual(len(left), 4)
-        self.assertLessEqual(set(kept), set(left))
+        now = datetime(2026, 3, 15, tzinfo=timezone.utc)
+        with patch('staff.management.commands.backup_database.timezone.now', return_value=now):
+            self.back_up(keep_days=14)
+        self.assertEqual(self.files(), sorted([*kept, 'shop-20260315T000000Z.dump']))
+
+    def test_keeping_backups_for_less_than_a_day_is_refused(self):
+        (self.folder / 'shop-20200101T000000Z.dump').touch()
+        for days in (0, -1):
+            with self.assertLogs('staff', 'ERROR'), self.assertRaises(CommandError):
+                self.back_up(keep_days=days)
+        self.assertEqual(self.files(), ['shop-20200101T000000Z.dump'])
 
     def test_old_backups_stay_when_the_new_one_fails(self):
         (self.folder / 'shop-20200101T000000Z.dump').touch()
@@ -98,9 +104,14 @@ class BackupDatabaseTests(BackupTestCase):
             self.back_up()
         self.assertEqual(self.files(), ['shop-20200101T000000Z.dump'])
 
-    def test_a_missing_folder_is_refused(self):
-        with self.assertRaisesMessage(CommandError, 'does not exist'):
-            call_command('backup_database', to=str(self.folder / 'nowhere'))
+    def test_a_missing_folder_or_a_full_disk_is_logged_too(self):
+        with self.assertLogs('staff', 'ERROR'):
+            with self.assertRaisesMessage(CommandError, 'does not exist'):
+                call_command('backup_database', to=str(self.folder / 'nowhere'))
+        with patch.object(Path, 'touch', side_effect=OSError('No space left on device')):
+            with self.assertLogs('staff', 'ERROR'):
+                with self.assertRaisesMessage(CommandError, 'No space left'):
+                    self.back_up()
 
 
 class RestoreDatabaseTests(BackupTestCase):
@@ -136,6 +147,5 @@ class RestoreDatabaseTests(BackupTestCase):
 
     def test_a_failed_restore_fails(self):
         self.tools.fails = ('pg_restore',)
-        with self.assertLogs('staff', 'ERROR'):
-            with self.assertRaisesMessage(CommandError, 'the server said no'):
-                self.restore('shop_copy')
+        with self.assertRaisesMessage(CommandError, 'the server said no'):
+            self.restore('shop_copy')

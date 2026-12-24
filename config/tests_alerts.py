@@ -2,9 +2,13 @@
 
 import logging
 import sys
+from contextlib import redirect_stderr
+from io import StringIO
+from unittest.mock import patch
 
 from django.core import mail
 from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.urls import resolve
 
 from .alerts import AlertEmailHandler, PlaceFormatter
 
@@ -60,15 +64,37 @@ class AlertEmailTests(SimpleTestCase):
         self.handler.handle(record_of(lambda: 1 / 0))
         self.assertEqual(len(mail.outbox), 2)
 
-    def test_failed_answers_from_two_addresses_are_two_errors(self):
-        for path in ('/api/health/jobs/', '/api/payments/', '/api/payments/'):
+    def test_failed_answers_are_told_apart_by_the_kind_of_address(self):
+        for path in ('/api/health/jobs/', '/api/orders/1/', '/api/orders/2/'):
             record = logging.LogRecord(
                 'django.request', logging.ERROR, __file__, 1, '%s: %s',
                 ('Service Unavailable', path), None,
             )
             record.request = RequestFactory().get(path)
+            record.request.resolver_match = resolve(path)
             self.handler.handle(record)
         self.assertEqual(len(mail.outbox), 2)
+
+    def test_two_orders_reported_by_one_line_are_two_errors(self):
+        for code in ('A-1', 'A-2', 'A-2'):
+            self.handler.handle(logging.LogRecord(
+                'payments.ledger', logging.ERROR, __file__, 1, 'Order %s: refund it', (code,), None,
+            ))
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_a_mail_server_that_fails_breaks_nothing_and_is_tried_again(self):
+        with (
+            patch('config.alerts.send_mail', side_effect=OSError('timed out')),
+            redirect_stderr(StringIO()) as printed,
+        ):
+            try:
+                failure()
+            except ValueError:   # Django reports an error while still handling it
+                self.handler.handle(record_of(failure))
+        self.assertIn('OSError', printed.getvalue())
+        self.assertNotIn(PHONE, printed.getvalue())
+        self.handler.handle(record_of(failure))
+        self.assertEqual(len(mail.outbox), 1)
 
     @override_settings(ALERT_EMAILS=[])
     def test_without_an_address_nothing_is_sent(self):
@@ -84,7 +110,9 @@ class PlaceFormatterTests(SimpleTestCase):
             except ValueError as exc:
                 raise RuntimeError(f'could not save {PHONE}') from exc
 
-        text = PlaceFormatter('{levelname} {message}', style='{').format(record_of(chained))
+        record = record_of(chained)
+        logging.Formatter().format(record)   # another handler came first and left its traceback
+        text = PlaceFormatter('{levelname} {message}', style='{').format(record)
         self.assertIn('ERROR Internal Server Error: /api/orders/', text)
         self.assertIn('RuntimeError', text)
         self.assertIn('ValueError', text)

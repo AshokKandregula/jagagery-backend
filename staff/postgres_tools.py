@@ -1,13 +1,10 @@
 """Runs PostgreSQL's own programs against the database in the settings."""
 
-import logging
 import os
 import subprocess
 
 from django.core.management import CommandError
 from django.db import connection
-
-logger = logging.getLogger(__name__)
 
 
 def live_database() -> dict:
@@ -31,9 +28,7 @@ def run_tool(command: list[str], database: dict) -> None:
     try:
         done = subprocess.run(command, env=environment, capture_output=True, text=True)
     except FileNotFoundError as exc:
-        logger.error('%s is not installed on this server.', command[0])
         raise CommandError(
             f"{command[0]} was not found. Install PostgreSQL's client programs.") from exc
     if done.returncode != 0:
-        logger.error('%s failed. Run the command by hand to see why.', command[0])
         raise CommandError(f'{command[0]} failed: {done.stderr.strip()}')
