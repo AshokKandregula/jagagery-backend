@@ -1,0 +1,39 @@
+# Caddy, the web server in front: it gets the HTTPS certificates by itself.
+# Replace both addresses and the folders, then save it as /etc/caddy/Caddyfile.
+
+(site) {
+	encode gzip
+	# The page itself is always asked for again, so a new version shows at once.
+	header /index.html Cache-Control no-cache
+}
+
+# The store. Only the API is passed on; /admin/ is not reachable here.
+shop.example.com {
+	import site
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		root * /srv/jagagery/web
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# The mill console, with Django's own /admin/ beside it.
+mill.example.com {
+	import site
+	@backend path /api/* /admin /admin/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle_path /static/* {
+		root * /srv/jagagery/backend/staticfiles
+		file_server
+	}
+	handle {
+		root * /srv/jagagery/admin
+		try_files {path} /index.html
+		file_server
+	}
+}

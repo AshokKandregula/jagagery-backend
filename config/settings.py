@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 from pathlib import Path
 import os
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -20,6 +21,18 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load secrets/config from the .env file at the project root.
 load_dotenv(BASE_DIR / '.env')
+
+
+def _switch(name, default):
+    """True or False from the environment. A typo stops the server instead of turning a guard off."""
+    value = (os.environ.get(name) or str(default)).lower()
+    if value not in ('true', 'false'):
+        raise ImproperlyConfigured(f'{name} must be True or False.')
+    return value == 'true'
+
+
+def _list(name):
+    return [item.strip() for item in os.environ.get(name, '').split(',') if item.strip()]
 
 
 # Quick-start development settings - unsuitable for production
@@ -39,7 +52,8 @@ DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 # Remove this (and its branch in accounts/views.py) when SMS sending is integrated.
 OTP_ACCEPT_ANY_CODE = DEBUG
 
-ALLOWED_HOSTS = []
+# The addresses this server answers to, separated by commas. With DEBUG on, empty means localhost.
+ALLOWED_HOSTS = _list('ALLOWED_HOSTS')
 
 
 # Application definition
@@ -107,6 +121,11 @@ DATABASES = {
         'PASSWORD': os.environ.get('DB_PASSWORD'),    # user's password (from .env)
         'HOST': os.environ.get('DB_HOST', 'localhost'),  # where Postgres runs
         'PORT': os.environ.get('DB_PORT', '5432'),       # Postgres's port (default 5432)
+        'OPTIONS': {
+            # A database reached over the internet needs 'require' or stricter.
+            'sslmode': os.environ.get('DB_SSLMODE') or 'prefer',
+            'connect_timeout': 5,
+        },
     }
 }
 
@@ -138,6 +157,57 @@ if 'test' in sys.argv:
     # No test may use the keys in a developer's .env, or it could reach Razorpay.
     RAZORPAY_KEY_ID = RAZORPAY_KEY_SECRET = ''
     RAZORPAY_WEBHOOK_SECRET = RAZORPAY_WEBHOOK_SECRET_PREVIOUS = ''
+
+
+# HTTPS. On unless DEBUG is on; the test client speaks plain HTTP.
+HTTPS_ONLY = _switch('HTTPS_ONLY', default=not DEBUG) and 'test' not in sys.argv
+SECURE_SSL_REDIRECT = HTTPS_ONLY
+# Hosts ask the health addresses over plain HTTP from inside their own network.
+SECURE_REDIRECT_EXEMPT = [r'^api/health/']
+SESSION_COOKIE_SECURE = HTTPS_ONLY
+CSRF_COOKIE_SECURE = HTTPS_ONLY
+# How long a browser refuses plain HTTP for this address. It cannot be taken back, so it starts short.
+SECURE_HSTS_SECONDS = int(os.environ.get('HSTS_SECONDS') or 3600) if HTTPS_ONLY else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS_ONLY
+SECURE_HSTS_PRELOAD = HTTPS_ONLY
+# Only behind a proxy that always sets this header itself: otherwise a visitor could claim HTTPS.
+if _switch('TRUST_PROXY_HTTPS', default=False):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+CSRF_TRUSTED_ORIGINS = _list('CSRF_TRUSTED_ORIGINS')
+
+
+# Error alerts by email. Without ALERT_EMAILS, errors are only in the server's log.
+ALERT_EMAILS = _list('ALERT_EMAILS')
+DEFAULT_FROM_EMAIL = os.environ.get('ALERT_FROM_EMAIL') or 'webmaster@localhost'
+EMAIL_HOST = os.environ.get('EMAIL_HOST') or 'localhost'
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT') or 587)
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = _switch('EMAIL_USE_TLS', default=True)
+EMAIL_TIMEOUT = 10
+
+if not DEBUG and 'test' not in sys.argv:
+    LOGGING = {
+        'version': 1,
+        'disable_existing_loggers': False,
+        'formatters': {
+            'place': {
+                '()': 'config.alerts.PlaceFormatter',
+                'format': '{asctime} {levelname} {name} {message}',
+                'style': '{',
+            },
+        },
+        'handlers': {
+            'console': {'class': 'logging.StreamHandler', 'formatter': 'place'},
+            'alert': {'class': 'config.alerts.AlertEmailHandler', 'level': 'ERROR'},
+        },
+        'root': {'handlers': ['console', 'alert'], 'level': 'WARNING'},
+        'loggers': {
+            'django': {'handlers': [], 'level': 'INFO', 'propagate': True},
+            # Strangers cause this one by asking for a wrong address, all day long.
+            'django.security.DisallowedHost': {'handlers': ['console'], 'propagate': False},
+        },
+    }
 
 
 # Password validation
@@ -175,6 +245,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+# `collectstatic` gathers the files of /admin/ here, for the web server in front to serve.
+STATIC_ROOT = os.environ.get('STATIC_ROOT') or BASE_DIR / 'staticfiles'
 
 
 # Django REST Framework — use drf-spectacular to describe every endpoint.
@@ -194,4 +266,6 @@ SPECTACULAR_SETTINGS = {
     # operation ids and tags changed with the machine that generated the schema.
     # '' keeps the committed contract exactly as it is (ids like api_orders_create).
     'SCHEMA_PATH_PREFIX': '',
+    # Its notes are about type names in the document, not about a safe server. CI checks the document.
+    'ENABLE_DJANGO_DEPLOY_CHECK': False,
 }

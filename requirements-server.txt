@@ -1,0 +1,3 @@
+# Only for a public server (Linux). The development PC does not need it, and it does not run on Windows.
+#   pip install -r requirements.txt -r requirements-server.txt
+gunicorn==27.0.1   # runs the API for the web server in front; `runserver` is not safe on the internet
