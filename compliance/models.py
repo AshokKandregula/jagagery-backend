@@ -6,7 +6,8 @@ The lot is the spine of the whole brand promise. Three pieces hang off a Batch:
   - ProductionStep : the cane->block journey timeline
 
 Business rule: lab evidence is currently independent from commerce sellability. A
-cleared report remains required for the public Certificate of Origin.
+cleared report is required before any of its facts are public, on the shop or on the
+Certificate of Origin.
 """
 
 from django.db import models
@@ -15,7 +16,7 @@ from catalog.models import Batch
 
 
 class LabReport(models.Model):
-    """Optional lab evidence; `is_cleared` controls certificate publication only."""
+    """Optional lab evidence; `is_cleared` controls what is public, never what is sold."""
 
     batch = models.OneToOneField(Batch, on_delete=models.CASCADE, related_name='lab_report')
     lab_name = models.CharField(max_length=120)               # "Envirocare Labs"

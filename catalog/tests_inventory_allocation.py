@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from compliance.models import LabReport
+from compliance.models import LabReport, LotOrigin
 
 from .models import Batch, InventoryItem, Product, ProductVariant
 
@@ -165,6 +165,96 @@ class PublicAllocationContractTests(APITestCase):
             self.assertEqual(lot['remaining_kg'], '10.00')
             self.assertEqual(lot['moisture_pct'], '4.0')
             self.assertEqual(lot['best_before'], str(self.today + timedelta(days=30)))
+
+    def test_lot_without_a_report_sends_no_lab_facts(self):
+        self._lot_on_sale()
+
+        self.assert_current_lot_json()
+
+    def test_lot_without_an_origin_sends_empty_text(self):
+        self._lot_on_sale().origin.delete()
+
+        self.assert_current_lot_json(mill='', farms='')
+
+    def test_pending_report_is_not_published(self):
+        batch = self._lot_on_sale()
+        report = self._lab_report(batch, is_cleared=False)
+
+        for sulphur_detected in (False, True):
+            with self.subTest(sulphur_detected=sulphur_detected):
+                report.sulphur_detected = sulphur_detected
+                report.save(update_fields=['sulphur_detected'])
+
+                self.assert_current_lot_json()
+
+    def test_cleared_report_is_published(self):
+        report = self._lab_report(self._lot_on_sale(), is_cleared=True)
+
+        for sulphur_detected, label in ((False, 'Not detected'), (True, 'Detected')):
+            with self.subTest(sulphur_detected=sulphur_detected):
+                report.sulphur_detected = sulphur_detected
+                report.save(update_fields=['sulphur_detected'])
+
+                self.assert_current_lot_json(
+                    sulphur=label,
+                    moisture_pct='4.1',
+                    lab='Envirocare',
+                    best_before=(self.today + timedelta(days=90)).isoformat(),
+                )
+
+    def test_cleared_report_without_moisture_or_best_before_uses_the_lot_expiry(self):
+        self._lab_report(
+            self._lot_on_sale(), is_cleared=True, moisture_pct=None, best_before=None,
+        )
+
+        self.assert_current_lot_json(sulphur='Not detected', lab='Envirocare')
+
+    def assert_current_lot_json(self, **facts):
+        """Compare the JSON a client receives; response.data hides a Decimal sent as a number."""
+        batch = Batch.objects.get()
+        expected = {
+            'id': batch.id,
+            'code': 'LOT-ON-SALE',
+            'pressed_on': self.today.isoformat(),
+            'best_before': (self.today + timedelta(days=30)).isoformat(),
+            'pressed_kg': '20.00',
+            'remaining_kg': '10.50',
+            'purity_note': 'No bleach',
+            'sulphur': None,
+            'moisture_pct': None,
+            'lab': '',
+            'mill': 'Anakapalli',
+            'farms': 'Plot 12',
+            **facts,
+        }
+
+        product = self.client.get('/api/products/').json()[0]
+
+        self.assertEqual(product['current_lot'], expected)
+        self.assertEqual(product['variants'][0]['current_lot'], expected)
+
+    def _lot_on_sale(self):
+        batch = Batch.objects.create(
+            batch_code='LOT-ON-SALE',
+            manufactured_on=self.today,
+            expires_on=self.today + timedelta(days=30),
+            purity_note='No bleach',
+            pressed_kg=Decimal('20.00'),
+            remaining_kg=Decimal('10.50'),
+        )
+        LotOrigin.objects.create(batch=batch, mill='Anakapalli', farms='Plot 12')
+        InventoryItem.objects.create(variant=self.variant, batch=batch, quantity=10)
+        return batch
+
+    def _lab_report(self, batch, **fields):
+        return LabReport.objects.create(**{
+            'batch': batch,
+            'lab_name': 'Envirocare',
+            'report_date': self.today,
+            'moisture_pct': Decimal('4.1'),
+            'best_before': self.today + timedelta(days=90),
+            **fields,
+        })
 
     def _cleared_allocation(self, code, *, manufactured_days_ago, quantity):
         batch = Batch.objects.create(
