@@ -534,21 +534,19 @@ class StaffInventoryViewSet(StaffAuthMixin,
         """Lock affected lots before recalculating their allocated mass."""
         partial = kwargs.pop('partial', False)
         initial = self.get_object()
-        requested_batch_id = request.data.get('batch', initial.batch_id)
         try:
-            batch_ids = sorted({initial.batch_id, int(requested_batch_id)})
             with transaction.atomic():
+                # The stock row before its lots, as checkout does, or the two can deadlock.
+                locked = InventoryItem.objects.select_for_update().get(pk=initial.pk)
+                requested_batch_id = request.data.get('batch', locked.batch_id)
+                batch_ids = sorted({locked.batch_id, int(requested_batch_id)})
                 list(
                     Batch.objects.select_for_update()
                     .filter(pk__in=batch_ids)
                     .order_by('pk')
                     .values_list('pk', flat=True)
                 )
-                instance = (
-                    InventoryItem.objects.select_for_update()
-                    .select_related('variant__product', 'batch__lab_report')
-                    .get(pk=initial.pk)
-                )
+                instance = self.get_queryset().get(pk=locked.pk)
                 serializer = self.get_serializer(
                     instance, data=request.data, partial=partial,
                 )
