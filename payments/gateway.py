@@ -123,6 +123,11 @@ def _call(method, *args, **options):
         raise GatewayUnavailable(f'Razorpay did not answer: {type(exc).__name__}') from exc
 
 
+def check_keys() -> None:
+    """Raise unless Razorpay accepts our keys. Reads one order and changes nothing."""
+    _call(get_client().order.all, {'count': 1})
+
+
 def create_order(*, amount_paise: int, currency: str, receipt: str) -> str:
     """Open a Razorpay order for this amount and return its id."""
     reply = _call(get_client().order.create, data={

@@ -64,6 +64,11 @@ was lost. Pick one way to run it. Two at once are harmless: the second does noth
 | A host with cron jobs | the same command, every 5 minutes |
 | No scheduler | keep `python manage.py reconcile_payments --every 5` running as a second process |
 
+## Razorpay
+
+`python manage.py check_razorpay` says whether the keys are test or live, whether Razorpay accepts them, which webhook
+address to give Razorpay and when a webhook last arrived. It fails if something must be fixed, and prints no key.
+
 ## Backup and restore
 
 They use PostgreSQL's own programs `pg_dump`, `pg_restore` and `psql`, of the database's version or newer. On Windows
