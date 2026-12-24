@@ -48,7 +48,9 @@ class FakeRazorpay:
         self.refunds = {}
         self.error = None
         self.loses_answers = False
-        self.order = SimpleNamespace(create=self._create_order, payments=self._order_payments)
+        self.order = SimpleNamespace(
+            create=self._create_order, payments=self._order_payments, all=self._all_orders,
+        )
         self.payment = SimpleNamespace(
             fetch=self._fetch_payment, refund=self._refund,
             fetch_multiple_refund=self._payment_refunds,
@@ -95,6 +97,9 @@ class FakeRazorpay:
         self._answer(None)
         self.orders[order['id']] = order
         return order
+
+    def _all_orders(self, data, **_options):
+        return self._answer({'items': list(self.orders.values())[:data['count']]})
 
     def _order_payments(self, order_id, **_options):
         items = [p for p in self.payments.values() if p['order_id'] == order_id]

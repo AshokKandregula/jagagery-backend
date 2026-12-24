@@ -197,3 +197,15 @@ class RazorpayEvent(models.Model):
 
     def __str__(self):
         return f'{self.event_type} · {self.outcome}'
+
+
+class ReconcileHeartbeat(models.Model):
+    """When the payment check last finished. One row, moved by every check."""
+
+    ONLY_ROW = 1
+
+    finished_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'Payment check finished at {self.finished_at:%Y-%m-%d %H:%M}'

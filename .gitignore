@@ -20,3 +20,6 @@ db.sqlite3
 .DS_Store
 .idea/
 .vscode/
+
+# Files of /admin/ gathered by collectstatic
+/staticfiles/

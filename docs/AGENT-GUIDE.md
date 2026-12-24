@@ -117,7 +117,8 @@ payments/          payments, Razorpay ledger, `reconcile_payments`      ← prot
 fulfilment/        shipping + tracking
 compliance/        lab reports, lot clearance
 staff/             staff API, permissions, `seed_demo` management command
-tests/             test_smoke.py (pytest smoke gate) · test_stock_on_postgres.py (CI only)
+tests/             test_smoke.py (pytest smoke gate) · *_on_postgres.py (CI only)
+deploy/ · docs/DEPLOY.md   running on a public server
 openapi-schema.yml generated API contract
 requirements.txt · requirements-dev.txt · ruff.toml · pytest.ini
 ```
@@ -164,6 +165,7 @@ payment says it is not available.
 `python manage.py reconcile_payments` finds payments we never heard about and cancels online orders nobody paid
 (45 minutes to start paying, 15 more to finish), returning their stock. **Schedule it every five to ten minutes**;
 nothing else gives that stock back. It exits with an error when Razorpay could not be asked.
+How to schedule it, and the address that shows it has stopped: [`DEPLOY.md`](DEPLOY.md).
 
 Tests use the fake in `payments/testing.py`; the settings are blanked while tests run, so none can reach Razorpay.
 
