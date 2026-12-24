@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 CODE_LIFETIME = timedelta(minutes=5)
 RESEND_WAIT = timedelta(seconds=30)
 LIMIT_WINDOW = timedelta(hours=1)
-MAX_CODES_PER_PHONE = 5        # in LIMIT_WINDOW (hub ticket 37)
+MAX_CODES_PER_PHONE = 5        # in LIMIT_WINDOW
 MAX_CODES_PER_ADDRESS = 30     # in LIMIT_WINDOW; mobile networks put many customers behind one
 MAX_WRONG_TRIES = 5
 LOCK_ROWS = 256

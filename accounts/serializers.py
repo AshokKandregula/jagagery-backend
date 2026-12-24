@@ -52,6 +52,7 @@ class SignInErrorSerializer(serializers.Serializer):
     phone = serializers.ListField(child=serializers.CharField(), required=False)
     code = serializers.ListField(child=serializers.CharField(), required=False)
     consent_fulfilment = serializers.ListField(child=serializers.CharField(), required=False)
+    consent_marketing = serializers.ListField(child=serializers.CharField(), required=False)
 
 
 class OtpVerifySerializer(serializers.Serializer):

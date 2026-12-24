@@ -3167,6 +3167,10 @@ components:
           type: array
           items:
             type: string
+        consent_marketing:
+          type: array
+          items:
+            type: string
     SignedIn:
       type: object
       description: 'The new session: the only answer that ever contains its token.'
