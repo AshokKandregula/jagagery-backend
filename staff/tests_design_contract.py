@@ -106,6 +106,22 @@ class StaffDesignContractTests(APITestCase):
         self.assertEqual(lot.data['allocations'][0]['sku'], 'VAJ-SUG-BLK-500')
         self.assertEqual(lot.json()['pressed_kg'], '1240.00')
         self.assertEqual(lot.json()['remaining_kg'], '310.00')
+        self.assertEqual(lot.json()['allocations'][0]['allocated_kg'], '310.000')
+
+    def test_lot_record_of_a_bare_lot_has_no_proof(self):
+        bare = Batch.objects.create(
+            batch_code='AJ-BARE', manufactured_on=timezone.localdate(),
+            expires_on=timezone.localdate() + timedelta(days=30),
+        )
+
+        response = self.client.get(f'/api/staff/batches/{bare.id}/lot-record/')
+
+        self.assertEqual(response.status_code, 200)
+        record = response.json()
+        self.assertIsNone(record['lab'])
+        self.assertIsNone(record['origin'])
+        self.assertEqual((record['production_log'], record['allocations']), ([], []))
+        self.assertEqual((record['pressed_kg'], record['percent_left']), ('0.00', 0))
 
     def test_dashboard_does_not_promote_expired_open_lot(self):
         Batch.objects.create(
