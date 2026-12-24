@@ -12,7 +12,7 @@ starting a task. When you hit a new one, add it here and log the event in
 
 ## Database and money
 
-- The Django suite cannot run on the local Postgres: the dev user cannot create databases. `manage.py test` switches to in-memory SQLite because `test` is in the command line.
+- The Django suite cannot run on the local Postgres: the dev user cannot create databases. `manage.py test` switches to in-memory SQLite because `test` is in the command line. A test that needs real PostgreSQL (row locks) goes in `tests/`: CI always runs it, and a plain `pytest` on a PC skips it (founder's decision, 2026-12-23). See `tests/test_stock_on_postgres.py`.
 - Never convert existing money fields or add a money field without the founder's decision.
 - Never edit a migration that has been merged.
 
