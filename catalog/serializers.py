@@ -1,3 +1,5 @@
+"""JSON shapes of the public catalog: products, their packs and the lot on sale."""
+
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 

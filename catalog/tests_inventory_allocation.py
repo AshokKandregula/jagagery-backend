@@ -171,14 +171,19 @@ class PublicAllocationContractTests(APITestCase):
                 self.assert_current_lot_json()
 
     def test_cleared_report_is_published(self):
-        self._lab_report(self._lot_on_sale(), is_cleared=True)
+        report = self._lab_report(self._lot_on_sale(), is_cleared=True)
 
-        self.assert_current_lot_json(
-            sulphur='Not detected',
-            moisture_pct='4.1',
-            lab='Envirocare',
-            best_before=(self.today + timedelta(days=90)).isoformat(),
-        )
+        for sulphur_detected, label in ((False, 'Not detected'), (True, 'Detected')):
+            with self.subTest(sulphur_detected=sulphur_detected):
+                report.sulphur_detected = sulphur_detected
+                report.save(update_fields=['sulphur_detected'])
+
+                self.assert_current_lot_json(
+                    sulphur=label,
+                    moisture_pct='4.1',
+                    lab='Envirocare',
+                    best_before=(self.today + timedelta(days=90)).isoformat(),
+                )
 
     def test_cleared_report_without_moisture_or_best_before_uses_the_lot_expiry(self):
         self._lab_report(
