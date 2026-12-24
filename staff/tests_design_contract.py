@@ -104,6 +104,8 @@ class StaffDesignContractTests(APITestCase):
         self.assertEqual(lot.data['origin']['mill'], 'Anakapalli, Andhra Pradesh')
         self.assertEqual(lot.data['production_log'][0]['label'], 'Cane crushed')
         self.assertEqual(lot.data['allocations'][0]['sku'], 'VAJ-SUG-BLK-500')
+        self.assertEqual(lot.json()['pressed_kg'], '1240.00')
+        self.assertEqual(lot.json()['remaining_kg'], '310.00')
 
     def test_dashboard_does_not_promote_expired_open_lot(self):
         Batch.objects.create(

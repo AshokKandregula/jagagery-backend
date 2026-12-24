@@ -27,7 +27,7 @@ def allocation_lot_payload(allocation) -> dict:
     """Return customer-safe lot facts for one already-vetted allocation."""
     batch = allocation.batch
     report = getattr(batch, 'lab_report', None)
-    return {
+    return CurrentLotSerializer({
         'id': batch.id,
         'code': batch.batch_code,
         'pressed_on': batch.manufactured_on,
@@ -40,7 +40,7 @@ def allocation_lot_payload(allocation) -> dict:
         'lab': getattr(report, 'lab_name', ''),
         'mill': getattr(getattr(batch, 'origin', None), 'mill', ''),
         'farms': getattr(getattr(batch, 'origin', None), 'farms', ''),
-    }
+    }).data
 
 
 class ProductVariantSerializer(serializers.ModelSerializer):
