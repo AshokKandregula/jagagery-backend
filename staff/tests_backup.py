@@ -29,15 +29,16 @@ class FakeTools:
     def __init__(self, fails=()):
         self.fails = fails
         self.calls = []
+        self.prints = b''
 
     def __call__(self, command, **options):
         self.calls.append((command, options))
         if command[0] in self.fails:
-            return subprocess.CompletedProcess(command, 1, '', 'the server said no')
+            return subprocess.CompletedProcess(command, 1, b'', b'the server said no')
         for part in command:
-            if part.startswith('--file='):
+            if part.startswith('--file=') and part != '--file=-':
                 Path(part.removeprefix('--file=')).write_bytes(b'dump')
-        return subprocess.CompletedProcess(command, 0, '', '')
+        return subprocess.CompletedProcess(command, 0, self.prints, b'')
 
 
 class BackupTestCase(SimpleTestCase):
@@ -128,10 +129,26 @@ class RestoreDatabaseTests(BackupTestCase):
 
     def test_a_backup_is_restored_all_or_nothing_into_the_named_database(self):
         self.assertIn('Restored into shop_copy', self.restore('shop_copy'))
-        [(command, _)] = self.tools.calls
-        self.assertEqual(command[0], 'pg_restore')
-        self.assertIn('--dbname=shop_copy', command)
-        self.assertIn('--single-transaction', command)
+        command, _ = self.tools.calls[-1]
+        self.assertEqual(command[0], 'psql')
+        self.assertLessEqual(
+            {'--dbname=shop_copy', '--single-transaction', '--set=ON_ERROR_STOP=1'}, set(command),
+        )
+
+    def test_newer_tools_can_restore_into_an_older_server(self):
+        line = b'SET transaction_timeout = 0;\n'
+        self.tools.prints = b'SET lock_timeout = 0;\n' + line + b'a customer wrote:\n' + line
+        self.restore('shop_copy')
+        _, options = self.tools.calls[-1]
+        self.assertEqual(
+            options['input'], b'SET lock_timeout = 0;\na customer wrote:\n' + line,
+        )
+
+    def test_nothing_is_written_when_the_backup_cannot_be_read(self):
+        self.tools.fails = ('pg_restore',)
+        with self.assertRaises(CommandError):
+            self.restore('shop_copy')
+        self.assertEqual([command[0] for command, _ in self.tools.calls], ['pg_restore'])
 
     def test_the_live_database_is_never_restored_into(self):
         # pg_restore reads a name with "=" as a whole connection string.
@@ -146,6 +163,6 @@ class RestoreDatabaseTests(BackupTestCase):
         self.assertEqual(self.tools.calls, [])
 
     def test_a_failed_restore_fails(self):
-        self.tools.fails = ('pg_restore',)
+        self.tools.fails = ('psql',)
         with self.assertRaisesMessage(CommandError, 'the server said no'):
             self.restore('shop_copy')

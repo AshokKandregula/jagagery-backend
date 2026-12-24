@@ -12,6 +12,10 @@ from django.core.management.base import BaseCommand, CommandError
 from staff.postgres_tools import live_database, run_tool, server_options
 
 
+# pg_restore 17 and newer write this line first, and a server older than 17 refuses it.
+NEWER_SETTING = b'SET transaction_timeout = 0;\n'
+
+
 def count_tables(name: str, database: dict) -> int:
     """How many tables of ours the named database holds."""
     try:
@@ -47,8 +51,11 @@ class Command(BaseCommand):
             raise CommandError(f'{into} is the live database. Restore into a new, empty one.')
         if count_tables(into, database):
             raise CommandError(f'{into} is not empty. Restore into a new, empty database.')
+        script = run_tool(
+            ['pg_restore', '--no-owner', '--no-privileges', '--file=-', backup], database,
+        )
         run_tool([
-            'pg_restore', *server_options(database), '--no-owner', '--no-privileges',
-            '--single-transaction', f'--dbname={into}', backup,
-        ], database)
+            'psql', *server_options(database), '--no-psqlrc', '--quiet', '--single-transaction',
+            '--set=ON_ERROR_STOP=1', f'--dbname={into}',
+        ], database, script=script.replace(NEWER_SETTING, b'', 1))
         self.stdout.write(f'Restored into {into}. The live database was not changed.')

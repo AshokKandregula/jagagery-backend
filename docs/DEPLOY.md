@@ -66,7 +66,8 @@ was lost. Pick one way to run it. Two at once are harmless: the second does noth
 
 ## Backup and restore
 
-They use `pg_dump` and `pg_restore`, of the database's version or newer.
+They use PostgreSQL's own programs `pg_dump`, `pg_restore` and `psql`, of the database's version or newer. On Windows
+they are in `C:\Program Files\PostgreSQL\16\bin`, which must be on the `PATH`.
 
 ```bash
 python manage.py backup_database --to /srv/jagagery/backups --keep-days 14   # once a day

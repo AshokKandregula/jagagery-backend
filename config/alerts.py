@@ -69,7 +69,7 @@ class AlertEmailHandler(logging.Handler):
             body = self.format(record)
             if len(self._sent) == MOST_MAILS - 1:
                 body += '\n\nMore errors in the next minutes are only in the server\'s log.'
-            # Until this mail is through, others do not wait for the same mail server.
+            # If the mail server fails, the next errors do not wait for it one by one.
             self._paused_until = now + PAUSE_SECONDS
             send_mail(subject, body, None, settings.ALERT_EMAILS)
             self._paused_until = now
