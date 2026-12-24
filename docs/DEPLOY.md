@@ -67,7 +67,7 @@ was lost. Pick one way to run it. Two at once are harmless: the second does noth
 ## Razorpay
 
 `python manage.py check_razorpay` says whether the keys are test or live, whether Razorpay accepts them, which webhook
-address to give Razorpay and when a webhook last arrived. It fails if something must be fixed, and prints no key.
+address to give Razorpay and when a webhook was last accepted. It fails if something must be fixed, and prints no key.
 
 ## Backup and restore
 

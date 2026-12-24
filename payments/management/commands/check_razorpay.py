@@ -3,6 +3,8 @@
 Run it on the server after changing a Razorpay setting, and before taking real money.
 """
 
+import re
+
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.urls import reverse
@@ -22,7 +24,7 @@ class Command(BaseCommand):
             to_fix += self._check_mode(settings.RAZORPAY_KEY_ID)
         if gateway.is_configured():
             to_fix += self._ask_razorpay()
-        self._describe_webhook()
+        to_fix += self._check_webhook()
         if to_fix:
             raise CommandError('\n'.join(['To fix:', *to_fix]))
 
@@ -40,20 +42,34 @@ class Command(BaseCommand):
     def _ask_razorpay(self):
         try:
             gateway.check_keys()
-        except gateway.GatewayError as exc:
+        except gateway.GatewayRejected as exc:
             return [f'{exc}. Check the keys, and the IP list at Razorpay if you use one.']
+        except gateway.GatewayError as exc:
+            return [f'{exc}. The keys could not be checked: run this again later.']
         self.stdout.write('Razorpay accepts the keys.')
         return []
 
-    def _describe_webhook(self):
+    def _check_webhook(self):
         path = reverse('razorpay-webhook')
-        for host in settings.ALLOWED_HOSTS:
+        hosts = [host for host in settings.ALLOWED_HOSTS if _is_public_name(host)]
+        for host in hosts:
             self.stdout.write(f'Webhook address to give Razorpay, one is enough: https://{host}{path}')
         last = RazorpayEvent.objects.first()
         if last is None:
-            self.stdout.write('No webhook has ever arrived. Pay once, then run this again.')
+            self.stdout.write(
+                'No webhook has been accepted yet. If you have already paid, compare the address '
+                'and the secret with the form at Razorpay, and look for "Refused a Razorpay '
+                'event" in the log.')
         else:
-            self.stdout.write(f'A webhook last arrived at {last.created_at:%Y-%m-%d %H:%M} UTC.')
+            self.stdout.write(
+                f'A webhook was last accepted at {last.created_at:%Y-%m-%d %H:%M} UTC. After '
+                'changing keys, pay once and see that this time moves.')
         if settings.RAZORPAY_WEBHOOK_SECRET_PREVIOUS:
             self.stdout.write(
                 'RAZORPAY_WEBHOOK_SECRET_PREVIOUS is set. Empty it a day after changing the secret.')
+        return [] if hosts else ['ALLOWED_HOSTS names no public address Razorpay could reach.']
+
+
+def _is_public_name(host: str) -> bool:
+    """True for a name like shop.example.com, not for a number, a pattern or localhost."""
+    return re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]+', host.lower()) is not None
