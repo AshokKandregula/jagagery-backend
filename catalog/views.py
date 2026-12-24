@@ -16,7 +16,8 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ProductSerializer
 
     def get_queryset(self):
-        # Which rows the API exposes. PRD FR-1: only PUBLISHED products.
+        # Which rows the API exposes. PRD FR-1: only PUBLISHED products,
+        # and none that says organic without proof.
         # prefetch_related('variants') loads all variants efficiently (avoids the
         # "N+1 queries" problem when the serializer nests them).
         sellable_inventory = (
@@ -26,7 +27,8 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         )
         queryset = (
             Product.objects
-            .filter(is_published=True)
+            .in_the_shop()
+            .select_related('organic_certificate')
             .prefetch_related(
                 'variants',
                 Prefetch(

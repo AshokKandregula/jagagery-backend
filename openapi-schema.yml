@@ -563,6 +563,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/Product'
           description: ''
+  /api/seller/:
+    get:
+      operationId: api_seller_retrieve
+      description: Facts about the shop for the product page and the help pages.
+      tags:
+      - api
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seller'
+          description: ''
   /api/staff/auth/login/:
     post:
       operationId: api_staff_auth_login_create
@@ -1957,6 +1972,103 @@ paths:
               schema:
                 $ref: '#/components/schemas/Product'
           description: ''
+  /api/staff/products/{product_id}/label/:
+    get:
+      operationId: api_staff_products_label_retrieve
+      description: Read or replace the label facts of one product, a draft included.
+      parameters:
+      - in: path
+        name: product_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductLabel'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+    put:
+      operationId: api_staff_products_label_update
+      description: Read or replace the label facts of one product, a draft included.
+      parameters:
+      - in: path
+        name: product_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffProductLabel'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffProductLabel'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffProductLabel'
+        required: true
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductLabel'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffProductLabelError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
   /api/staff/wholesale-quotes/:
     get:
       operationId: api_staff_wholesale_quotes_list
@@ -2497,6 +2609,23 @@ components:
       - ship_pincode
       - ship_state
       - status_display
+    OrganicCertificate:
+      type: object
+      description: The certificate behind the word organic.
+      properties:
+        number:
+          type: string
+          maxLength: 60
+        certifier:
+          type: string
+          maxLength: 160
+        valid_until_on:
+          type: string
+          format: date
+      required:
+      - certifier
+      - number
+      - valid_until_on
     OtpRequest:
       type: object
       description: 'Body for ''send me a code'': just the phone number.'
@@ -2978,12 +3107,22 @@ components:
           - $ref: '#/components/schemas/CurrentLot'
           nullable: true
           readOnly: true
+        country_of_origin:
+          type: string
+          maxLength: 60
+        organic_certificate:
+          allOf:
+          - $ref: '#/components/schemas/OrganicCertificate'
+          readOnly: true
+          nullable: true
+          description: Set only while the certificate is valid.
       required:
       - current_lot
       - id
       - is_available
       - jaggery_type_display
       - name
+      - organic_certificate
       - variants
     ProductFormEnum:
       enum:
@@ -3027,6 +3166,12 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        unit_price_per_kg:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,2})?$
+          nullable: true
+          readOnly: true
         is_sample:
           type: boolean
         is_active:
@@ -3051,6 +3196,7 @@ components:
       - mrp
       - pack_size_grams
       - price
+      - unit_price_per_kg
     ProviderEnum:
       enum:
       - RAZORPAY
@@ -3085,6 +3231,27 @@ components:
           $ref: '#/components/schemas/OutcomeEnum'
       required:
       - outcome
+    Seller:
+      type: object
+      description: Who packs the goods and how to reach the shop. An empty text is
+        a fact not given yet.
+      properties:
+        packer_name:
+          type: string
+        packer_address:
+          type: string
+        customer_care_phone:
+          type: string
+        customer_care_email:
+          type: string
+        fssai_licence:
+          type: string
+      required:
+      - customer_care_email
+      - customer_care_phone
+      - fssai_licence
+      - packer_address
+      - packer_name
     StaffAuthResponse:
       type: object
       description: Shared success envelope returned by staff signup and sign-in.
@@ -3612,6 +3779,41 @@ components:
           type: array
           items:
             type: string
+    StaffProductLabel:
+      type: object
+      description: 'The label facts of a product. Send `organic_certificate: null`
+        to remove it.'
+      properties:
+        country_of_origin:
+          type: string
+          maxLength: 60
+        organic_certificate:
+          allOf:
+          - $ref: '#/components/schemas/OrganicCertificate'
+          nullable: true
+        problem:
+          type: string
+          readOnly: true
+          description: Why the shop does not show this product because of its label;
+            empty if it may.
+      required:
+      - country_of_origin
+      - organic_certificate
+      - problem
+    StaffProductLabelError:
+      type: object
+      description: 'The 400 body: messages per field.'
+      properties:
+        country_of_origin:
+          type: array
+          items:
+            type: string
+        organic_certificate:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
     StaffProductVariantCreate:
       type: object
       description: Validate one initial purchasable pack inside a new product.

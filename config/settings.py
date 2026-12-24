@@ -119,6 +119,13 @@ RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
 RAZORPAY_WEBHOOK_SECRET_PREVIOUS = os.environ.get('RAZORPAY_WEBHOOK_SECRET_PREVIOUS', '')
 RAZORPAY_CURRENCY = os.environ.get('RAZORPAY_CURRENCY', 'INR')
 
+# Facts about the shop that customers read. Each is shown as "not given yet" while empty.
+PACKER_NAME = os.environ.get('PACKER_NAME', '').strip()
+PACKER_ADDRESS = os.environ.get('PACKER_ADDRESS', '').strip()
+CUSTOMER_CARE_PHONE = os.environ.get('CUSTOMER_CARE_PHONE', '').strip()
+CUSTOMER_CARE_EMAIL = os.environ.get('CUSTOMER_CARE_EMAIL', '').strip()
+FSSAI_LICENCE = os.environ.get('FSSAI_LICENCE', '').strip()
+
 # When running "python manage.py test", use a fast in-memory SQLite database
 # instead of PostgreSQL. WHY: the Django test runner creates a *separate* test
 # database, which requires the CREATEDB privilege on our Postgres user. Rather
@@ -138,6 +145,9 @@ if 'test' in sys.argv:
     # No test may use the keys in a developer's .env, or it could reach Razorpay.
     RAZORPAY_KEY_ID = RAZORPAY_KEY_SECRET = ''
     RAZORPAY_WEBHOOK_SECRET = RAZORPAY_WEBHOOK_SECRET_PREVIOUS = ''
+    # Nor may a test's answer depend on what a developer's .env says about the shop.
+    PACKER_NAME = PACKER_ADDRESS = CUSTOMER_CARE_PHONE = CUSTOMER_CARE_EMAIL = ''
+    FSSAI_LICENCE = ''
 
 
 # Password validation

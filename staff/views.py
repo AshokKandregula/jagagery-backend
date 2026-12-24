@@ -319,7 +319,7 @@ class StaffProductViewSet(mixins.ListModelMixin,
     authentication_classes = [StaffTokenAuthentication, CustomerTokenAuthentication]
     permission_classes = [IsStaff]
     serializer_class = ProductSerializer
-    queryset = Product.objects.all().prefetch_related(
+    queryset = Product.objects.select_related('organic_certificate').prefetch_related(
         'variants',
         Prefetch(
             'variants__inventory_items',

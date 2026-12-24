@@ -1,7 +1,8 @@
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 
-from .models import Batch, InventoryItem, Product, ProductVariant
+from .models import Batch, InventoryItem, OrganicCertificate, Product, ProductVariant
+from .unit_price import price_per_kg
 
 
 class CurrentLotSerializer(serializers.Serializer):
@@ -43,6 +44,14 @@ def allocation_lot_payload(allocation) -> dict:
     }
 
 
+class OrganicCertificateSerializer(serializers.ModelSerializer):
+    """The certificate behind the word organic."""
+
+    class Meta:
+        model = OrganicCertificate
+        fields = ['number', 'certifier', 'valid_until_on']
+
+
 class ProductVariantSerializer(serializers.ModelSerializer):
     """Turns a ProductVariant into JSON (a single pack: size, price, etc.)."""
 
@@ -52,6 +61,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     is_available = serializers.SerializerMethodField()
     available_quantity = serializers.SerializerMethodField()
     current_lot = serializers.SerializerMethodField()
+    unit_price_per_kg = serializers.SerializerMethodField()
 
     def _sellable_allocations(self, obj):
         prefetched = getattr(obj, 'sellable_allocations', None)
@@ -75,11 +85,18 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         allocations = self._sellable_allocations(obj)
         return allocation_lot_payload(allocations[0]) if allocations else None
 
+    @extend_schema_field(
+        serializers.DecimalField(max_digits=11, decimal_places=2, allow_null=True),
+    )
+    def get_unit_price_per_kg(self, obj) -> str | None:
+        per_kg = price_per_kg(obj.price, obj.pack_size_grams)
+        return None if per_kg is None else str(per_kg)
+
     class Meta:
         model = ProductVariant
         fields = [
             'id', 'sku', 'form', 'form_display', 'pack_size_grams',
-            'price', 'mrp', 'is_sample', 'is_active', 'is_available',
+            'price', 'mrp', 'unit_price_per_kg', 'is_sample', 'is_active', 'is_available',
             'available_quantity', 'current_lot',
         ]
 
@@ -95,6 +112,10 @@ class ProductSerializer(serializers.ModelSerializer):
     variants = ProductVariantSerializer(many=True, read_only=True)
     is_available = serializers.SerializerMethodField()
     current_lot = serializers.SerializerMethodField()
+    organic_certificate = OrganicCertificateSerializer(
+        source='valid_organic_certificate', read_only=True, allow_null=True,
+        help_text='Set only while the certificate is valid.',
+    )
 
     def _sellable_allocations(self, obj):
         rows = []
@@ -127,6 +148,7 @@ class ProductSerializer(serializers.ModelSerializer):
             'id', 'name', 'jaggery_type', 'jaggery_type_display',
             'description', 'subtitle', 'use_cases', 'nutrition', 'rating', 'review_count',
             'is_published', 'is_available', 'gst_rate', 'variants', 'current_lot',
+            'country_of_origin', 'organic_certificate',
         ]
 
 
