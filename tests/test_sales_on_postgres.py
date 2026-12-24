@@ -1,4 +1,4 @@
-"""Sales added up by a real PostgreSQL database, which groups by day in its own way."""
+"""Sales and customers from a real PostgreSQL database, which groups and sorts in its own way."""
 import os
 
 import django
@@ -10,8 +10,12 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
 
 @pytest.mark.skipif('CI' not in os.environ, reason='needs a PostgreSQL user that can create databases')
-def test_sales_add_up_on_postgres():
+def test_sales_and_customers_add_up_on_postgres():
     django.setup()
     assert connection.vendor == 'postgresql'
 
-    assert DiscoverRunner(interactive=False).run_tests(['staff.tests_sales']) == 0
+    failures = DiscoverRunner(interactive=False).run_tests([
+        'staff.tests_sales', 'staff.tests_customers',
+    ])
+
+    assert failures == 0

@@ -119,10 +119,22 @@ def online_sales() -> Source:
     return Source(rows, 'SALE', order='order__')
 
 
+def charged() -> Coalesce:
+    """What an order costs the customer. Without a payment row that is what one would say:
+    the total, and for cash the fee."""
+    return Coalesce(
+        F('payment__amount'),
+        Case(
+            When(payment_method=Order.PaymentMethod.COD, then=F('total') + COD_HANDLING_FEE),
+            default=F('total'), output_field=RUPEES,
+        ),
+        output_field=RUPEES,
+    )
+
+
 def _cash_orders() -> QuerySet:
     """Orders paid in cash, with what the courier collects. The payment decides, not the method
-    on the order, so no order is both cash and online. Without a payment row the amount is what
-    one would say: the total and the fee."""
+    on the order, so no order is both cash and online."""
     paid_online = Q(
         payment__provider=Payment.Provider.RAZORPAY, payment__status=Payment.Status.PAID,
     )
@@ -131,10 +143,7 @@ def _cash_orders() -> QuerySet:
         | Q(payment_method=Order.PaymentMethod.COD)
     )
     return Order.objects.filter(is_cash).exclude(paid_online).annotate(
-        type=Value(CASH, output_field=CharField()),
-        money=Coalesce(
-            F('payment__amount'), F('total') + COD_HANDLING_FEE, output_field=RUPEES,
-        ),
+        type=Value(CASH, output_field=CharField()), money=charged(),
     )
 
 
@@ -196,11 +205,11 @@ def paid_outside() -> Source:
 def placed_orders(*statuses) -> Source:
     """Orders placed, whatever was paid. One waiting for its payment is not placed yet."""
     rows = Order.objects.for_the_mill().filter(status__in=statuses or Order.Status.values)
-    charged = Coalesce(F('payment__amount'), F('total'), output_field=RUPEES)
-    return Source(rows.annotate(at=F('created_at'), money=charged), 'PLACED')
+    return Source(rows.annotate(at=F('created_at'), money=charged()), 'PLACED')
 
 
-def _bought() -> Source:
+def bought() -> Source:
+    """Orders placed and not cancelled."""
     return placed_orders(*NOT_DELIVERED, Order.Status.DELIVERED)
 
 
@@ -208,7 +217,7 @@ def _first_order_within(period: Period) -> QuerySet:
     """The customers whose first order was placed in this period."""
     start, end = _moments(period)
     return (
-        _bought().rows.order_by().values('customer').annotate(first=Min('created_at'))
+        bought().rows.order_by().values('customer').annotate(first=Min('created_at'))
         .filter(first__gte=start, first__lt=end).values('customer')
     )
 
@@ -224,8 +233,8 @@ def orders_behind(which: str, period: Period) -> dict:
         'CASH_TO_COLLECT': [cash_to_collect()],
         'OUTSIDE_PAID': [paid_outside()],
         'OUTSIDE_GIVEN_BACK': [given_back_outside()],
-        'CUSTOMERS': [_bought()],
-        'NEW_CUSTOMERS': [_bought().where(customer__in=_first_order_within(period))],
+        'CUSTOMERS': [bought()],
+        'NEW_CUSTOMERS': [bought().where(customer__in=_first_order_within(period))],
         **{kind: [online_sales().where(type=kind)] for kind in PAYMENT_TYPES if kind != CASH},
         **{status: [placed_orders(status)] for status in Order.Status.values},
     }
@@ -321,7 +330,7 @@ def _summary(days: list[dict], period: Period) -> dict:
         'first_day': period.first_day, 'last_day': period.last_day,
         'total_sales': total['amount'], 'orders': total['orders'], 'average_order': average,
         'gst': sum((day['gst'] for day in inside), Decimal('0.00')),
-        'customers': _bought().within(period).rows.order_by().aggregate(
+        'customers': bought().within(period).rows.order_by().aggregate(
             found=Count('customer', distinct=True),
         )['found'],
         'new_customers': _first_order_within(period).count(),

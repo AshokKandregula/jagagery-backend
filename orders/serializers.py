@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from accounts.models import Customer
 from catalog.models import InventoryItem, ProductVariant
 
 from .models import (
@@ -154,6 +155,9 @@ class OrderCreateSerializer(serializers.Serializer):
             for (v, b, q, up, lt), (rate, taxable_value, tax_amount)
             in zip(computed_lines, tax_lines)
         ])
+
+        # 6) Sign-in asks only for a phone, so the first order gives the customer their name.
+        Customer.objects.filter(pk=customer.pk, name='').update(name=address['name'])
         return order
 
 

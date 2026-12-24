@@ -951,6 +951,91 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/staff/customers/{customer_id}/:
+    get:
+      operationId: api_staff_customers_retrieve
+      description: Show one customer with their orders, addresses and totals.
+      parameters:
+      - in: path
+        name: customer_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCustomer'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+  /api/staff/customers/search/:
+    post:
+      operationId: api_staff_customers_search_create
+      description: Find customers by name, phone or order number. Changes nothing.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffCustomerSearch'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffCustomerSearch'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffCustomerSearch'
+      security:
+      - StaffTokenAuth: []
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCustomerPage'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffCustomerSearchError'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffDetail'
+          description: ''
   /api/staff/dashboard/:
     get:
       operationId: api_staff_dashboard_retrieve
@@ -3260,6 +3345,16 @@ components:
           $ref: '#/components/schemas/OutcomeEnum'
       required:
       - outcome
+    SortEnum:
+      enum:
+      - NEWEST
+      - LAST_ORDER
+      - SPENT
+      type: string
+      description: |-
+        * `NEWEST` - NEWEST
+        * `LAST_ORDER` - LAST_ORDER
+        * `SPENT` - SPENT
     StaffAuthResponse:
       type: object
       description: Shared success envelope returned by staff signup and sign-in.
@@ -3352,6 +3447,210 @@ components:
       required:
       - code
       - id
+    StaffCustomer:
+      type: object
+      description: Everything staff may see about one customer.
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        phone:
+          type: string
+        joined_at:
+          type: string
+          format: date-time
+        consents:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffCustomerConsent'
+        totals:
+          $ref: '#/components/schemas/StaffCustomerTotals'
+        saved_addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffSavedAddress'
+        order_addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffOrderAddress'
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffCustomerOrder'
+      required:
+      - consents
+      - id
+      - joined_at
+      - name
+      - order_addresses
+      - orders
+      - phone
+      - saved_addresses
+      - totals
+    StaffCustomerConsent:
+      type: object
+      description: The latest answer to one consent question.
+      properties:
+        purpose:
+          type: string
+        purpose_display:
+          type: string
+        granted:
+          type: boolean
+        answered_at:
+          type: string
+          format: date-time
+      required:
+      - answered_at
+      - granted
+      - purpose
+      - purpose_display
+    StaffCustomerOrder:
+      type: object
+      description: One order of the customer.
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          description: What it costs, with any cash fee.
+        payment_method_display:
+          type: string
+        is_paid:
+          type: boolean
+        status:
+          type: string
+        status_display:
+          type: string
+      required:
+      - amount
+      - code
+      - created_at
+      - id
+      - is_paid
+      - payment_method_display
+      - status
+      - status_display
+    StaffCustomerPage:
+      type: object
+      description: One page of customers.
+      properties:
+        count:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffCustomerRow'
+      required:
+      - count
+      - page
+      - page_size
+      - results
+    StaffCustomerRow:
+      type: object
+      description: One customer in the list, without the full phone number.
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          description: Empty until the first order.
+        phone_last4:
+          type: string
+        city:
+          type: string
+          description: Where the latest order went.
+        joined_at:
+          type: string
+          format: date-time
+        orders:
+          type: integer
+          description: Neither cancelled nor waiting for payment.
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          description: Paid online or in cash on delivery, not cancelled, minus refunds.
+        last_order_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - city
+      - id
+      - joined_at
+      - last_order_at
+      - name
+      - orders
+      - phone_last4
+      - spent
+    StaffCustomerSearch:
+      type: object
+      description: What to look for.
+      properties:
+        search:
+          type: string
+          default: ''
+          description: A part of a name, a phone or an order number. Empty lists everyone.
+          maxLength: 120
+        sort:
+          allOf:
+          - $ref: '#/components/schemas/SortEnum'
+          default: NEWEST
+        page:
+          type: integer
+          maximum: 100000
+          minimum: 1
+          default: 1
+    StaffCustomerSearchError:
+      type: object
+      description: What is wrong with the question.
+      properties:
+        search:
+          type: array
+          items:
+            type: string
+        sort:
+          type: array
+          items:
+            type: string
+        page:
+          type: array
+          items:
+            type: string
+    StaffCustomerTotals:
+      type: object
+      description: A customer in numbers.
+      properties:
+        orders:
+          type: integer
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        cancelled_orders:
+          type: integer
+        refunded:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+      required:
+      - cancelled_orders
+      - orders
+      - refunded
+      - spent
     StaffDashboard:
       type: object
       properties:
@@ -3703,6 +4002,29 @@ components:
       - purity_note
       - remaining_kg
       - status
+    StaffOrderAddress:
+      type: object
+      description: An address an order went to.
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        line:
+          type: string
+        city:
+          type: string
+        pincode:
+          type: string
+        state:
+          type: string
+      required:
+      - city
+      - line
+      - name
+      - phone
+      - pincode
+      - state
     StaffOrderStatus:
       type: object
       description: |-
@@ -4179,6 +4501,39 @@ components:
       - new_customers
       - orders
       - total_sales
+    StaffSavedAddress:
+      type: object
+      description: An address the customer keeps.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 20
+        line:
+          type: string
+          maxLength: 255
+        city:
+          type: string
+          maxLength: 80
+        pincode:
+          type: string
+          maxLength: 10
+        state:
+          type: string
+          maxLength: 80
+      required:
+      - city
+      - id
+      - line
+      - name
+      - phone
+      - pincode
+      - state
     StaffSignup:
       type: object
       description: Validate and safely create the first mill-operator account.
