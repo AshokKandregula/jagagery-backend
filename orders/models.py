@@ -122,6 +122,8 @@ class Order(models.Model):
     # Set while an online order is unpaid: the customer must start paying before this.
     # Empty once paid or cancelled, for cash on delivery, and for orders older than this field.
     payment_due_at = models.DateTimeField(null=True, blank=True)
+    # The client's own key for the request that placed this order; empty if it sent none.
+    request_key = models.CharField(max_length=40, blank=True, default='')
 
     objects = OrderQuerySet.as_manager()
 
@@ -132,6 +134,10 @@ class Order(models.Model):
             models.CheckConstraint(
                 condition=models.Q(payment_due_at__isnull=True) | models.Q(status='PENDING'),
                 name='payment_due_only_while_pending',
+            ),
+            models.UniqueConstraint(
+                fields=['customer', 'request_key'], condition=~models.Q(request_key=''),
+                name='one_order_per_request_key',
             ),
         ]
 
