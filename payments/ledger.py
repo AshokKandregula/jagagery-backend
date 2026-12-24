@@ -283,7 +283,11 @@ def _go_on_without(attempt, order, refund):
     captured = payment.attempts.filter(status=PaymentAttempt.Status.CAPTURED)
     price = to_paise(payment.amount)
     other = next((one for one in captured if one.refundable_paise == price), None)
-    if other is not None and refund.requested_by is None:
+    # Decided from every refund that sent it back, not from the one that was reported last.
+    is_all_from_staff = not attempt.refunds.filter(
+        status__in=REAL_REFUNDS, requested_by=None,
+    ).exists()
+    if other is not None and not is_all_from_staff:
         payment.provider_ref = other.razorpay_payment_id
         payment.taken_over_at = timezone.now()
         payment.save(update_fields=['provider_ref', 'taken_over_at'])

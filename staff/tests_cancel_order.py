@@ -380,6 +380,20 @@ class RefundedInFullTests(StaffCancelTestCase):
             self.assertEqual(self.refund().status_code, 400)
         self.assertEqual((self.read()['status'], self.alerts()), ('PENDING', []))
 
+    def test_a_small_staff_refund_reported_last_does_not_end_an_order_paid_twice(self):
+        self.razorpay.loses_answers = True
+        self.refund(amount='100.00', reason='Broken pack')
+        self.razorpay.loses_answers = False
+        self.pay_twice()
+        self.razorpay.refunds['by-hand'] = {
+            'id': 'rfnd_9', 'payment_id': 'pay_1', 'amount': 32700, 'status': 'pending',
+        }
+        self.deliver('refund.processed', self.razorpay.finish_refund('by-hand'), 'evt_2')
+        self.reconcile()
+        self.sign_in(self.staff_token)
+        self.assertEqual((self.read()['status'], self.packs()), ('PENDING', 8))
+        self.assertEqual((self.sent_back(), self.alerts()), ([10000, 32700], []))
+
     def test_staff_who_refund_the_order_end_it_even_if_a_second_payment_arrived(self):
         self.razorpay.loses_answers = True
         self.assertEqual(self.refund().status_code, 503)
