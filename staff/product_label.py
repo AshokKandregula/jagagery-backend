@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from catalog.models import OrganicCertificate, Product
-from catalog.organic import NOT_CERTIFIED_MESSAGE
+from catalog.organic import EXPIRED_MESSAGE, NOT_CERTIFIED_MESSAGE
 from catalog.serializers import OrganicCertificateSerializer
 
 from .serializers import StaffDetailSerializer
@@ -25,7 +25,7 @@ class StaffProductLabelSerializer(serializers.ModelSerializer):
     country_of_origin = serializers.CharField(max_length=60, allow_blank=True)
     organic_certificate = OrganicCertificateSerializer(allow_null=True)
     problem = serializers.SerializerMethodField(
-        help_text='Why the shop does not show this product because of its label; empty if it may.',
+        help_text='What is wrong with these facts, in words for staff; empty if nothing.',
     )
 
     class Meta:
@@ -33,7 +33,10 @@ class StaffProductLabelSerializer(serializers.ModelSerializer):
         fields = ['country_of_origin', 'organic_certificate', 'problem']
 
     def get_problem(self, obj) -> str:
-        return NOT_CERTIFIED_MESSAGE if obj.claims_organic_without_proof else ''
+        if obj.claims_organic_without_proof:
+            return NOT_CERTIFIED_MESSAGE
+        has_certificate = getattr(obj, 'organic_certificate', None) is not None
+        return EXPIRED_MESSAGE if has_certificate and not obj.valid_organic_certificate else ''
 
     def update(self, product, validated_data):
         certificate = validated_data.pop('organic_certificate')
@@ -44,8 +47,8 @@ class StaffProductLabelSerializer(serializers.ModelSerializer):
             OrganicCertificate.objects.filter(product=product).delete()
         else:
             OrganicCertificate.objects.update_or_create(product=product, defaults=certificate)
-        # Read again: the product still holds the certificate it was loaded with.
-        return Product.objects.select_related('organic_certificate').get(pk=product.pk)
+        product.refresh_from_db()
+        return product
 
 
 class StaffProductLabelErrorSerializer(serializers.Serializer):

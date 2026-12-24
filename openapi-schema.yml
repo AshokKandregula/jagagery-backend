@@ -3090,6 +3090,11 @@ components:
           minimum: 0
         is_published:
           type: boolean
+        is_in_shop:
+          type: boolean
+          readOnly: true
+          description: False for a draft, and for a product that says organic without
+            a certificate.
         is_available:
           type: boolean
           readOnly: true
@@ -3120,6 +3125,7 @@ components:
       - current_lot
       - id
       - is_available
+      - is_in_shop
       - jaggery_type_display
       - name
       - organic_certificate
@@ -3794,8 +3800,8 @@ components:
         problem:
           type: string
           readOnly: true
-          description: Why the shop does not show this product because of its label;
-            empty if it may.
+          description: What is wrong with these facts, in words for staff; empty if
+            nothing.
       required:
       - country_of_origin
       - organic_certificate

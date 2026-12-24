@@ -8,7 +8,7 @@ from rest_framework.test import APITestCase
 
 from accounts.models import AuthToken, Customer
 from catalog.models import OrganicCertificate, Product, ProductVariant
-from catalog.organic import NOT_CERTIFIED_MESSAGE
+from catalog.organic import EXPIRED_MESSAGE, NOT_CERTIFIED_MESSAGE
 
 
 class StaffProductLabelTests(APITestCase):
@@ -74,6 +74,23 @@ class StaffProductLabelTests(APITestCase):
         self.assertEqual(res.json()['organic_certificate'], expired)
         self.assertEqual(res.json()['problem'], NOT_CERTIFIED_MESSAGE)
 
+    def test_an_expired_certificate_is_named_even_when_nothing_says_organic(self):
+        Product.objects.update(name='Plain Block')
+        expired = {**self.certificate, 'valid_until_on': '2020-01-01'}
+
+        res = self.client.put(
+            self.url, {'country_of_origin': '', 'organic_certificate': expired}, format='json',
+        )
+
+        self.assertEqual(res.json()['problem'], EXPIRED_MESSAGE)
+
+    def test_the_product_list_tells_staff_what_the_shop_hides(self):
+        Product.objects.update(is_published=True)
+
+        row = self.client.get('/api/staff/products/').json()[0]
+
+        self.assertEqual((row['is_published'], row['is_in_shop']), (True, False))
+
     def test_an_incomplete_form_is_refused_and_nothing_is_stored(self):
         res = self.client.put(self.url, {
             'country_of_origin': 'India', 'organic_certificate': {'number': 'TEST-9'},
@@ -83,6 +100,7 @@ class StaffProductLabelTests(APITestCase):
         self.assertEqual(set(res.json()['organic_certificate']), {'certifier', 'valid_until_on'})
         self.product.refresh_from_db()
         self.assertEqual(self.product.country_of_origin, '')
+        self.assertFalse(OrganicCertificate.objects.exists())
         for missing in ('country_of_origin', 'organic_certificate'):
             body = {'country_of_origin': '', 'organic_certificate': None}
             del body[missing]

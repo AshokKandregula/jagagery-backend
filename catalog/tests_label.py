@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from .models import OrganicCertificate, Product, ProductVariant
+from .models import Batch, InventoryItem, OrganicCertificate, Product, ProductVariant
 from .organic import NOT_CERTIFIED_MESSAGE, says_organic
 from .unit_price import price_per_kg
 
@@ -91,7 +91,7 @@ class PublicLabelFactsTests(TestCase):
 
     def test_the_list_leaves_out_only_the_unproven_claim(self):
         make_product(name='Organic Block')
-        make_product(name='Plain Block')
+        make_product(name='Plain Block', description='Holds inorganic salts')
 
         names = [row['name'] for row in self.client.get('/api/products/').json()]
 
@@ -104,6 +104,25 @@ class PublicLabelFactsTests(TestCase):
         # products with their certificates, their packs, their stock
         with self.assertNumQueries(3):
             self.client.get('/api/products/')
+
+
+class OrganicStockTests(TestCase):
+    def test_stock_of_a_product_the_shop_hides_cannot_be_sold(self):
+        product = make_product(name='Organic Block', certified_for_days=0)
+        batch = Batch.objects.create(
+            batch_code='T-1', manufactured_on=timezone.localdate(),
+            expires_on=timezone.localdate() + timedelta(days=30),
+        )
+        row = InventoryItem.objects.create(
+            variant=product.variants.get(), batch=batch, quantity=3,
+        )
+        self.assertTrue(InventoryItem.objects.sellable().exists())
+        self.assertTrue(row.is_sellable)
+
+        OrganicCertificate.objects.update(valid_until_on=timezone.localdate() - timedelta(days=1))
+
+        self.assertFalse(InventoryItem.objects.sellable().exists())
+        self.assertFalse(InventoryItem.objects.get().is_sellable)
 
 
 class OrganicPublicationTests(TestCase):

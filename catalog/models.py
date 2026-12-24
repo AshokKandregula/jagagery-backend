@@ -18,7 +18,7 @@ GST_RATE_RANGE_MESSAGE = 'GST rate must be between 0 and 28.'
 class ProductQuerySet(models.QuerySet):
     def in_the_shop(self, on_date=None):
         """Published products, without those that say organic and cannot prove it."""
-        says_organic = (
+        claims_organic = (
             models.Q(name__iregex=ORGANIC_PATTERN)
             | models.Q(subtitle__iregex=ORGANIC_PATTERN)
             | models.Q(description__iregex=ORGANIC_PATTERN)
@@ -26,7 +26,7 @@ class ProductQuerySet(models.QuerySet):
         is_certified = models.Q(
             organic_certificate__valid_until_on__gte=on_date or timezone.localdate(),
         )
-        return self.filter(~says_organic | is_certified, is_published=True)
+        return self.filter(~claims_organic | is_certified, is_published=True)
 
 
 class Product(models.Model):
@@ -101,6 +101,11 @@ class Product(models.Model):
     def valid_organic_certificate(self):
         certificate = getattr(self, 'organic_certificate', None)
         return certificate if certificate and certificate.is_valid else None
+
+    @property
+    def is_in_shop(self):
+        """The same rule as `in_the_shop`, for one product already loaded."""
+        return self.is_published and not self.claims_organic_without_proof
 
     @property
     def claims_organic_without_proof(self):
@@ -205,7 +210,9 @@ class InventoryItemQuerySet(models.QuerySet):
     def sellable(self, on_date=None):
         day = on_date or timezone.localdate()
         return self.filter(
-            variant__product__is_published=True,
+            # A subquery: checkout locks these rows, and PostgreSQL cannot lock a row
+            # joined to a certificate that may be missing.
+            variant__product__in=Product.objects.in_the_shop(day),
             variant__is_active=True,
             quantity__gt=0,
             batch__status=Batch.Status.OPEN,
@@ -251,7 +258,7 @@ class InventoryItem(models.Model):
     @property
     def is_sellable(self):
         return bool(
-            self.variant.product.is_published
+            self.variant.product.is_in_shop
             and self.variant.is_active
             and self.quantity > 0
             and self.batch.status == Batch.Status.OPEN

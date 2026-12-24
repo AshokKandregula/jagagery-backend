@@ -112,6 +112,10 @@ class ProductSerializer(serializers.ModelSerializer):
     variants = ProductVariantSerializer(many=True, read_only=True)
     is_available = serializers.SerializerMethodField()
     current_lot = serializers.SerializerMethodField()
+    is_in_shop = serializers.BooleanField(
+        read_only=True,
+        help_text='False for a draft, and for a product that says organic without a certificate.',
+    )
     organic_certificate = OrganicCertificateSerializer(
         source='valid_organic_certificate', read_only=True, allow_null=True,
         help_text='Set only while the certificate is valid.',
@@ -147,7 +151,7 @@ class ProductSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'jaggery_type', 'jaggery_type_display',
             'description', 'subtitle', 'use_cases', 'nutrition', 'rating', 'review_count',
-            'is_published', 'is_available', 'gst_rate', 'variants', 'current_lot',
+            'is_published', 'is_in_shop', 'is_available', 'gst_rate', 'variants', 'current_lot',
             'country_of_origin', 'organic_certificate',
         ]
 

@@ -11,6 +11,8 @@ NOT_CERTIFIED_MESSAGE = (
     'so the shop does not show it.'
 )
 
+EXPIRED_MESSAGE = 'The organic certificate has expired, so the shop does not show it.'
+
 
 def says_organic(*texts: str) -> bool:
     return any(re.search(ORGANIC_PATTERN, text, re.IGNORECASE) for text in texts)
