@@ -37,8 +37,6 @@ class Command(BaseCommand):
         unchecked = [
             order.code for order in self._orders_to_check() if not self._settle(order)
         ]
-        # Before the follow-up: it closes a refund Razorpay does not know after a day, and
-        # one that was never sent must be sent first.
         unchecked += self._give_back_late_money()
         unchecked += self._follow_up_refunds()
         for order, problem in payments_needing_attention():

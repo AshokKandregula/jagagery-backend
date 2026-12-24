@@ -53,6 +53,8 @@ class Payment(models.Model):
     provider_ref = models.CharField(max_length=64, blank=True)   # the Razorpay payment that paid
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    # Set when the payment that paid went back and a second one took its place.
+    taken_over_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f'{self.order.code} · {self.provider} · {self.status}'

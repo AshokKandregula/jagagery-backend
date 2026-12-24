@@ -32,9 +32,16 @@ class StaffOrderPaymentTests(StaffCancelTestCase):
         })
 
     def test_a_refund_shows_who_asked_why_and_with_which_key(self):
+        self.sign_in()
+        other = self.place_order()
+        payment_id = self.start(other).data['id']
+        self.razorpay.pay('order_2', 'pay_2')
+        self.confirm(payment_id, 'pay_2', order_id='order_2')
+        self.sign_in(self.staff_token)
+        self.cancel(other)
         self.refund(amount='100.00', reason='Broken pack')
         seen = self.payment()
-        [refund] = seen['refunds']
+        [refund] = seen['refunds']   # not the one of another order
         self.assertEqual(
             {key: refund[key] for key in (
                 'amount', 'status', 'reason', 'request_key', 'requested_by_name',

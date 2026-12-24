@@ -262,11 +262,15 @@ class RefundThatDidNotWorkTests(StaffCancelTestCase):
         self.assertNotIn(self.order.code, self.reconcile())
         self.assertEqual(self.sent_back(), [42700])
 
-    def test_a_refund_that_was_never_sent_is_sent_even_after_days(self):
-        with patch('payments.cancel.send_refunds'):   # the server stopped right after the cancel
+    def never_sent_for_days(self):
+        """The server stopped right after the cancel."""
+        with patch('payments.cancel.send_refunds'):
             self.cancel()
         long_ago = timezone.now() - timedelta(days=3)
         PaymentRefund.objects.update(created_at=long_ago, updated_at=long_ago)
+
+    def test_a_refund_that_was_never_sent_is_sent_even_after_days(self):
+        self.never_sent_for_days()
         self.reconcile()
         self.assertEqual(self.sent_back(), [42700])
         self.assertEqual(self.read()['refund_state'], 'ON_ITS_WAY')
@@ -287,6 +291,23 @@ class RefundThatDidNotWorkTests(StaffCancelTestCase):
         with patch.object(self.razorpay.payment, 'refund', side_effect=ServerError('down')):
             with self.assertRaisesMessage(CommandError, self.order.code):
                 self.reconcile()
+
+    def test_an_old_refund_is_not_closed_because_of_one_more_lost_answer(self):
+        self.never_sent_for_days()
+        with patch.object(self.razorpay.payment, 'refund', side_effect=ServerError('down')):
+            with self.assertRaises(CommandError):
+                self.reconcile()
+        self.assertEqual(PaymentRefund.objects.get().status, 'REQUESTED')
+        self.let_a_minute_pass()
+        self.reconcile()
+        self.assertEqual((self.sent_back(), self.alerts()), ([42700], []))
+
+    def test_an_old_refund_razorpay_refuses_is_closed_for_staff_to_decide(self):
+        self.never_sent_for_days()
+        with self.razorpay_refuses():
+            self.assertIn('had a refund fail', self.reconcile())
+        self.assertEqual(PaymentRefund.objects.get().status, 'FAILED')
+        self.assertEqual(self.retry().json()['refund_state'], 'ON_ITS_WAY')
 
     def test_reconcile_leaves_a_refused_refund_to_staff(self):
         with self.razorpay_refuses():
@@ -326,6 +347,49 @@ class RefundedInFullTests(StaffCancelTestCase):
         self.assertEqual((self.sent_back(), self.alerts()), ([42700], []))
         self.order.payment.refresh_from_db()
         self.assertEqual(self.order.payment.provider_ref, 'pay_2')
+
+    def pay_twice(self):
+        self.deliver('payment.captured', {'payment': self.razorpay.pay('order_1', 'pay_2')}, 'evt_1')
+        self.sign_in(self.staff_token)
+
+    def refund_at_razorpay(self, payment_id, status='pending'):
+        self.razorpay.refunds['by-hand'] = {
+            'id': 'rfnd_9', 'payment_id': payment_id, 'amount': 42700, 'status': status,
+        }
+
+    def test_an_old_failure_of_the_payment_that_took_over_is_no_debt(self):
+        self.pay_twice()
+        with self.razorpay_refuses():
+            self.assertEqual(self.refund().status_code, 400)
+        self.refund_at_razorpay('pay_1')
+        self.deliver('refund.processed', self.razorpay.finish_refund('by-hand'), 'evt_2')
+        self.sign_in(self.staff_token)
+        self.assertEqual((self.read()['status'], self.alerts()), ('PENDING', []))
+        # Its own refund that fails from now on is one.
+        self.refund('refund-key-2', amount='100.00')
+        self.deliver('refund.failed', self.razorpay.finish_refund('refund-key-2', 'failed'), 'evt_3')
+        self.sign_in(self.staff_token)
+        self.assertEqual(self.alerts(), [
+            f'{self.order.code} had a refund fail: ₹100.00 has not gone back to the customer',
+        ])
+
+    def test_no_alert_for_an_extra_payment_already_given_back_at_razorpay(self):
+        self.pay_twice()
+        self.refund_at_razorpay('pay_2', 'processed')   # its report is late
+        with self.razorpay_refuses():
+            self.assertEqual(self.refund().status_code, 400)
+        self.assertEqual((self.read()['status'], self.alerts()), ('PENDING', []))
+
+    def test_staff_who_refund_the_order_end_it_even_if_a_second_payment_arrived(self):
+        self.razorpay.loses_answers = True
+        self.assertEqual(self.refund().status_code, 503)
+        self.razorpay.loses_answers = False
+        self.pay_twice()
+        self.let_a_minute_pass()
+        self.assertEqual(self.refund().status_code, 200)
+        self.assertEqual(self.read()['status'], 'CANCELLED')
+        self.reconcile()
+        self.assertEqual(self.sent_back(), [42700, 42700])
 
     def test_a_part_refund_keeps_the_order_until_the_rest_went_back_too(self):
         self.refund('refund-key-1', amount='426.99')

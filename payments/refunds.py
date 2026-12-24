@@ -57,7 +57,7 @@ def _send(refund, is_new):
         ask_razorpay_about_refunds(refund.attempt)
         refund.refresh_from_db()
         if refund.status == PaymentRefund.Status.REQUESTED:
-            if not is_new:
+            if not is_new and timezone.now() < refund.created_at + LOST_AFTER:
                 # The first try may still be under way, so its amount stays reserved.
                 raise gateway.GatewayUnavailable('An earlier try is not settled') from exc
             _give_up(PaymentRefund.objects.filter(pk=refund.pk))
@@ -74,6 +74,8 @@ def _give_up(refunds):
 def follow_up_refunds(attempt: PaymentAttempt) -> None:
     """Learn how this payment's open refunds ended, and close those Razorpay never made."""
     ask_razorpay_about_refunds(attempt)
+    if orders_that_give_back_by_themselves().filter(payment=attempt.payment_id).exists():
+        return   # reconcile_payments keeps sending those until Razorpay answers
     _give_up(attempt.refunds.filter(created_at__lt=timezone.now() - LOST_AFTER))
 
 

@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django.db.models import F
 from django.utils import timezone
 
 from orders.models import Order
@@ -57,21 +58,24 @@ def _what_is_owed(attempt):
 
 
 def _failed_refunds():
-    """Payments with failed refunds that later ones do not make up for, and by how much.
+    """Failed refunds of paid orders that later ones do not make up for, and by how much.
 
-    Money listed by to_give_back is left out: one debt is reported once. So are cancelled
-    orders: to_give_back knows exactly what they owe.
+    Only of the payment that pays a live order: what any other payment still owes is known
+    exactly, and `to_give_back` lists it.
     """
-    attempts = PaymentAttempt.objects.filter(refunds__status=PaymentRefund.Status.FAILED).exclude(
-        pk__in=PaymentAttempt.objects.to_give_back().values('pk'),
+    attempts = PaymentAttempt.objects.filter(
+        refunds__status=PaymentRefund.Status.FAILED,
+        payment__status=Payment.Status.PAID, payment__provider_ref=F('razorpay_payment_id'),
     ).exclude(payment__order__status=Order.Status.CANCELLED)
     for attempt in attempts.select_related('payment__order').distinct():
+        # What failed while this was an extra payment is no debt once it pays the order.
+        since = attempt.payment.taken_over_at
         missing = unreturned_paise([
             (
                 refund.amount_paise, refund.created_at,
                 refund.updated_at if refund.status == PaymentRefund.Status.FAILED else None,
             )
-            for refund in attempt.refunds.all()
+            for refund in attempt.refunds.all() if since is None or refund.updated_at > since
         ])
         if missing > 0:
             yield attempt, missing

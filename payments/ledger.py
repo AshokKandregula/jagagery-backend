@@ -276,15 +276,17 @@ def _was_the_whole_price(attempt):
 
 
 def _go_on_without(attempt, order, refund):
-    """The payment of this order went back. A second one we still hold pays it now; without
-    one the order is cancelled, unless it was already shipped."""
+    """The payment of this order went back. If that was done at Razorpay and we still hold a
+    second one, that one pays the order now. Otherwise the order is cancelled, unless it was
+    already shipped: staff who refund the paying payment mean the order itself."""
     payment = attempt.payment
     captured = payment.attempts.filter(status=PaymentAttempt.Status.CAPTURED)
     price = to_paise(payment.amount)
     other = next((one for one in captured if one.refundable_paise == price), None)
-    if other is not None:
+    if other is not None and refund.requested_by is None:
         payment.provider_ref = other.razorpay_payment_id
-        payment.save(update_fields=['provider_ref'])
+        payment.taken_over_at = timezone.now()
+        payment.save(update_fields=['provider_ref', 'taken_over_at'])
     elif may_cancel(order.status, Cancellation.By.SHOP):
         staff = refund.requested_by
         cancel_locked_order(
