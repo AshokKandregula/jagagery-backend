@@ -69,7 +69,7 @@ class OrderViewSet(mixins.CreateModelMixin,
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         """Place an order. 200 is the order this `request_key` already placed; 409 means the
-        key was used with other details and nothing was placed."""
+        key belongs to an order with other details or a cancelled one; nothing was placed."""
         # Before any other check: stock or a coupon may have run out since the first try.
         order = find_placed_order(request.user, request.data)
         is_new = order is None
@@ -77,7 +77,6 @@ class OrderViewSet(mixins.CreateModelMixin,
             writer = self.get_serializer(data=request.data)
             writer.is_valid(raise_exception=True)
             order = writer.save()
-        # Validate + build with the WRITE serializer, then respond with the READ shape.
         reader = OrderReadSerializer(order, context=self.get_serializer_context())
         return Response(reader.data, status=201 if is_new else 200)
 

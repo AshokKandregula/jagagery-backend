@@ -18,6 +18,7 @@ from accounts.models import AuthToken, Customer
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
 
 from .models import Order
+from .stock import lock_stock
 
 
 class SameOrderAtTheSameMomentTests(TransactionTestCase):
@@ -74,3 +75,14 @@ class SameOrderAtTheSameMomentTests(TransactionTestCase):
         self.assertEqual(Order.objects.count(), 1)
         self.stock.refresh_from_db()
         self.assertEqual(self.stock.quantity, 0)
+
+    def test_an_order_without_a_key_at_the_same_moment_does_not_deadlock(self):
+        with ThreadPoolExecutor() as pool:
+            with transaction.atomic():
+                # An older app's checkout: it holds the stock, then saves its order.
+                lock_stock({self.variant.pk})
+                with_key = pool.submit(self.place)
+                self.wait_until_blocked(1)
+                Order.objects.create(customer=self.customer)
+            self.assertEqual(with_key.result()[0], 201)
+        self.assertEqual(Order.objects.count(), 2)

@@ -328,7 +328,7 @@ paths:
       operationId: api_orders_create
       description: |-
         Place an order. 200 is the order this `request_key` already placed; 409 means the
-        key was used with other details and nothing was placed.
+        key belongs to an order with other details or a cancelled one; nothing was placed.
       tags:
       - api
       requestBody:

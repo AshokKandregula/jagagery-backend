@@ -15,9 +15,14 @@ from accounts.models import Customer
 from .models import Order
 from .serializers import OrderCreateSerializer, RequestKeySerializer
 
+ORDER_CANCELLED = (
+    'Your earlier order from this bag was cancelled. '
+    'Look at your orders before you order again.'
+)
+
 
 class RequestKeyUsed(APIException):
-    """The key belongs to an order with other details, so nothing is placed."""
+    """The key belongs to an order that cannot be given back, so nothing is placed."""
 
     status_code = status.HTTP_409_CONFLICT
     default_code = 'request_key_used'
@@ -47,7 +52,9 @@ def find_placed_order(customer: Customer, data) -> Order | None:
     key = asked.validated_data.get('request_key')
     if not key:
         return None
-    Customer.objects.select_for_update().get(pk=customer.pk)
+    # no_key: an order saved without a key checks this row too, while it holds the stock
+    # we wait for next. The full lock would block it, and both would wait for ever.
+    Customer.objects.select_for_update(no_key=True).get(pk=customer.pk)
     order = Order.objects.filter(customer=customer, request_key=key).first()
     if order is None:
         return None
@@ -55,6 +62,8 @@ def find_placed_order(customer: Customer, data) -> Order | None:
     repeated.is_valid(raise_exception=True)
     if not _is_made_from(order, repeated.validated_data):
         raise RequestKeyUsed
+    if order.status == Order.Status.CANCELLED:
+        raise RequestKeyUsed(ORDER_CANCELLED)
     return order
 
 

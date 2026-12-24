@@ -13,6 +13,10 @@ from catalog.models import Batch, InventoryItem, Product, ProductVariant
 from .models import Coupon, Order
 
 KEY = 'web-0123456789abcdef'
+ADDRESS = {
+    'name': 'Test Customer', 'phone': '+919000000001', 'line': '1 Test Street',
+    'city': 'Anakapalli', 'pincode': '531001', 'state': 'Andhra Pradesh',
+}
 
 
 class RequestKeyTests(APITestCase):
@@ -41,10 +45,7 @@ class RequestKeyTests(APITestCase):
     def place(self, key=KEY, **changes):
         body = {
             'items': [{'variant': self.small.id, 'quantity': 2}],
-            'address': {
-                'name': 'Test Customer', 'phone': '+919000000001', 'line': '1 Test Street',
-                'city': 'Anakapalli', 'pincode': '531001', 'state': 'Andhra Pradesh',
-            },
+            'address': ADDRESS,
             'payment_method': 'COD', 'coupon': 'HARVEST10', **changes,
         }
         if key is not None:
@@ -77,15 +78,11 @@ class RequestKeyTests(APITestCase):
 
     def test_a_key_used_with_other_details_is_refused_and_places_nothing(self):
         self.place()
-        address = {
-            'name': 'Test Customer', 'phone': '+919000000001', 'line': '2 Other Street',
-            'city': 'Anakapalli', 'pincode': '531001', 'state': 'Andhra Pradesh',
-        }
         for change in (
             {'items': [{'variant': self.small.id, 'quantity': 1}]},
             {'items': [{'variant': self.large.id, 'quantity': 2}]},
             {'items': [{'variant': self.small.id, 'quantity': 2}, {'variant': self.large.id, 'quantity': 1}]},
-            {'address': address},
+            {'address': {**ADDRESS, 'line': '2 Other Street'}},
             {'payment_method': 'UPI'},
             {'coupon': ''},
         ):
@@ -93,17 +90,21 @@ class RequestKeyTests(APITestCase):
                 refused = self.place(**change)
                 self.assertEqual(refused.status_code, 409)
                 self.assertIn('Look at your orders', refused.data['detail'])
+        self.assertEqual((Order.objects.count(), self.packs_left()), (1, 1))
+
+    def test_a_cancelled_order_is_not_given_back_as_if_it_were_coming(self):
+        self.place()
+        Order.objects.update(status=Order.Status.CANCELLED)
+        refused = self.place()
+        self.assertEqual(refused.status_code, 409)
+        self.assertIn('was cancelled', refused.data['detail'])
         self.assertEqual(Order.objects.count(), 1)
 
     def test_every_part_of_the_address_counts(self):
         self.place()
-        address = {
-            'name': 'Test Customer', 'phone': '+919000000001', 'line': '1 Test Street',
-            'city': 'Anakapalli', 'pincode': '531001', 'state': 'Andhra Pradesh',
-        }
-        for part in address:
+        for part in ADDRESS:
             with self.subTest(part=part):
-                self.assertEqual(self.place(address={**address, part: '531002'}).status_code, 409)
+                self.assertEqual(self.place(address={**ADDRESS, part: '531002'}).status_code, 409)
 
     def test_a_new_key_places_a_new_order(self):
         self.place(items=[{'variant': self.small.id, 'quantity': 1}])
@@ -126,7 +127,9 @@ class RequestKeyTests(APITestCase):
         self.assertEqual((codes, Order.objects.count()), ([201, 201, 201], 3))
 
     def test_a_refused_order_leaves_its_key_free(self):
-        self.assertEqual(self.place(items=[{'variant': self.small.id, 'quantity': 9}]).status_code, 400)
+        refused = self.place(items=[{'variant': self.small.id, 'quantity': 9}])
+        self.assertIn('enough sellable stock', str(refused.data))
+        self.assertEqual((refused.status_code, Order.objects.count(), self.packs_left()), (400, 0, 3))
         self.assertEqual(self.place().status_code, 201)
 
     def test_a_malformed_key_is_refused(self):
@@ -139,7 +142,9 @@ class RequestKeyTests(APITestCase):
 
     def test_a_repeat_that_cannot_be_read_is_refused(self):
         self.place()
-        self.assertEqual(self.place(items='two blocks').status_code, 400)
+        refused = self.place(items='two blocks')
+        self.assertEqual((refused.status_code, list(refused.data)), (400, ['items']))
+        self.assertEqual((Order.objects.count(), self.packs_left()), (1, 1))
 
     def test_the_database_itself_refuses_a_second_order_for_a_key(self):
         order = Order.objects.get(pk=self.place().data['id'])
