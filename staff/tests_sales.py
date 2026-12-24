@@ -137,6 +137,45 @@ class WhatCountsTests(SalesTestCase):
         self.assertEqual(sales['current']['total_sales'], '452.00')
         self.assertEqual(sales['previous']['total_sales'], '0.00')
 
+    def test_today_starts_at_midnight_in_india_whatever_the_day_is_in_utc(self):
+        make_paid_order(self.customer, '100.00', paid=DAY, clock='00:10')
+
+        with patch('django.utils.timezone.now', return_value=in_india(DAY, '00:30')):
+            current = self.sales()['current']
+
+        self.assertEqual((current['first_day'], current['total_sales']), ('2026-06-17', '100.00'))
+
+    def test_the_fee_that_was_charged_counts_not_todays_fee(self):
+        make_cash_order(self.customer, fee='30.00', delivered=DAY)
+
+        self.assertEqual(self.by_type(self.sales())['CASH'], (1, '457.00'))
+
+    def test_what_happened_before_the_period_is_left_out_everywhere(self):
+        make_cash_order(self.customer, placed=YESTERDAY, status='SHIPPED')
+        old = make_paid_order(self.customer, placed=YESTERDAY, paid=YESTERDAY, status='CANCELLED')
+        refund(old.payment.attempts.get(), '427.00', YESTERDAY)
+        nothing = {'orders': 0, 'amount': '0.00'}
+
+        sales = self.sales()
+
+        self.assertEqual(sales['cash_to_collect'], nothing)
+        self.assertEqual(sales['outside_sales'], {'paid': nothing, 'given_back': nothing})
+        self.assertEqual({row['orders'] for row in sales['statuses']}, {0})
+        for which in ('CASH_TO_COLLECT', 'OUTSIDE_PAID', 'OUTSIDE_GIVEN_BACK', 'SHIPPED'):
+            with self.subTest(set=which):
+                self.assertEqual(self.orders(which)['count'], 0)
+                self.assertEqual(self.orders(which, YESTERDAY, YESTERDAY)['count'], 1)
+
+    def test_a_try_that_took_no_money_is_not_money_outside_sales(self):
+        order = make_paid_order(self.customer)
+        for number, status in enumerate(('FAILED', 'AUTHORIZED', 'CREATED')):
+            PaymentAttempt.objects.create(
+                payment=order.payment, razorpay_payment_id=f'try_{number}', currency='INR',
+                amount_paise=42700, status=status,
+            )
+
+        self.assertEqual(self.sales()['outside_sales']['paid'], {'orders': 0, 'amount': '0.00'})
+
     def test_cash_on_its_way_is_still_to_collect_and_not_a_sale(self):
         for status in ('PENDING', 'PACKED', 'SHIPPED'):
             make_cash_order(self.customer, status=status)
@@ -402,6 +441,11 @@ class SalesPageTests(SalesTestCase):
         self.assertEqual([bar['amount'] for bar in sales['chart']], ['10.00', '20.00'])
         self.assertEqual(sales['group'], 'month')
 
+    def test_a_year_is_shown_by_month_unless_asked_otherwise(self):
+        sales = self.sales(period='custom', first_day='2025-06-18', last_day='2026-06-17')
+
+        self.assertEqual((sales['group'], len(sales['chart'])), ('month', 13))
+
     def test_impossible_dates_are_refused_with_a_reason(self):
         for query, errors in (
             ({'period': 'custom'}, {'first_day': ['Choose both dates.']}),
@@ -418,6 +462,10 @@ class SalesPageTests(SalesTestCase):
                 response = self.client.get('/api/staff/sales/', query)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json(), errors)
+
+                if 'first_day' in query:
+                    orders = self.client.get('/api/staff/sales/orders/', {**query, 'set': 'TOTAL'})
+                    self.assertEqual((orders.status_code, orders.json()), (400, errors))
 
     def test_a_longer_period_asks_the_database_no_more_questions(self):
         self.fill_a_month()

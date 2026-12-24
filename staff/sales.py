@@ -163,15 +163,17 @@ def cash_to_collect() -> Source:
     return Source(rows, 'TO_COLLECT')
 
 
+def moved_refunds() -> QuerySet:
+    """Refunds Razorpay has. One that was only requested has not moved any money yet."""
+    return PaymentRefund.objects.filter(
+        status__in=[PaymentRefund.Status.PENDING, PaymentRefund.Status.PROCESSED],
+    )
+
+
 def _refunds(of_a_sale: bool) -> Source:
     attempts = PaymentAttempt.objects.filter(_PAID_A_SALE, pk=OuterRef('attempt'))
     paid_a_sale = Exists(attempts)
-    # One that was only requested has not reached Razorpay yet: no money has moved.
-    rows = (
-        PaymentRefund.objects
-        .filter(status__in=[PaymentRefund.Status.PENDING, PaymentRefund.Status.PROCESSED])
-        .filter(paid_a_sale if of_a_sale else ~paid_a_sale)
-    )
+    rows = moved_refunds().filter(paid_a_sale if of_a_sale else ~paid_a_sale)
     return Source(
         rows.annotate(at=F('created_at'), money=F('amount_paise')),
         'REFUND', order='attempt__payment__order__', in_paise=True, sign=-1,

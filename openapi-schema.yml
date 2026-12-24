@@ -3469,7 +3469,7 @@ components:
         saved_addresses:
           type: array
           items:
-            $ref: '#/components/schemas/StaffSavedAddress'
+            $ref: '#/components/schemas/Address'
         order_addresses:
           type: array
           items:
@@ -3524,8 +3524,10 @@ components:
           description: What it costs, with any cash fee.
         payment_method_display:
           type: string
-        is_paid:
-          type: boolean
+        payment_display:
+          type: string
+          description: Paid, Paid, partly refunded, Refunded, To collect, Not paid,
+            Not charged
         status:
           type: string
         status_display:
@@ -3535,7 +3537,7 @@ components:
       - code
       - created_at
       - id
-      - is_paid
+      - payment_display
       - payment_method_display
       - status
       - status_display
@@ -4501,39 +4503,6 @@ components:
       - new_customers
       - orders
       - total_sales
-    StaffSavedAddress:
-      type: object
-      description: An address the customer keeps.
-      properties:
-        id:
-          type: integer
-          readOnly: true
-        name:
-          type: string
-          maxLength: 120
-        phone:
-          type: string
-          maxLength: 20
-        line:
-          type: string
-          maxLength: 255
-        city:
-          type: string
-          maxLength: 80
-        pincode:
-          type: string
-          maxLength: 10
-        state:
-          type: string
-          maxLength: 80
-      required:
-      - city
-      - id
-      - line
-      - name
-      - phone
-      - pincode
-      - state
     StaffSignup:
       type: object
       description: Validate and safely create the first mill-operator account.

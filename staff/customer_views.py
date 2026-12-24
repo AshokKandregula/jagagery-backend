@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import Customer
-from orders.models import Address
+from orders.serializers import AddressSerializer
 
 from .customers import SORT, customer_page, customer_record, with_totals
 from .serializers import StaffDetailSerializer
@@ -80,14 +80,6 @@ class StaffCustomerTotalsSerializer(serializers.Serializer):
     refunded = serializers.DecimalField(max_digits=14, decimal_places=2)
 
 
-class StaffSavedAddressSerializer(serializers.ModelSerializer):
-    """An address the customer keeps."""
-
-    class Meta:
-        model = Address
-        fields = ['id', 'name', 'phone', 'line', 'city', 'pincode', 'state']
-
-
 class StaffOrderAddressSerializer(serializers.Serializer):
     """An address an order went to."""
 
@@ -109,7 +101,10 @@ class StaffCustomerOrderSerializer(serializers.Serializer):
         max_digits=12, decimal_places=2, help_text='What it costs, with any cash fee.',
     )
     payment_method_display = serializers.CharField()
-    is_paid = serializers.BooleanField()
+    payment_display = serializers.CharField(
+        help_text='Paid, Paid, partly refunded, Refunded, To collect, Not paid, '
+                  'Not charged',
+    )
     status = serializers.CharField()
     status_display = serializers.CharField()
 
@@ -123,7 +118,7 @@ class StaffCustomerSerializer(serializers.Serializer):
     joined_at = serializers.DateTimeField()
     consents = StaffCustomerConsentSerializer(many=True)
     totals = StaffCustomerTotalsSerializer()
-    saved_addresses = StaffSavedAddressSerializer(many=True)
+    saved_addresses = AddressSerializer(many=True)
     order_addresses = StaffOrderAddressSerializer(many=True)
     orders = StaffCustomerOrderSerializer(many=True)
 

@@ -54,9 +54,15 @@ class CustomerTestCase(SalesTestCase):
 
 class CustomerSearchTests(CustomerTestCase):
     def test_a_phone_is_found_however_it_is_typed(self):
-        for typed in ('9845022319', '+91 98450 22319', '098450-22319', '919845022319', '2319'):
+        for typed in ('9845022319', '+91 98450 22319', '098450-22319', '919845022319', '2319',
+                      '+91 0 98450 22319', '98450.22319', '+91 98450'):
             with self.subTest(typed=typed):
                 self.assertEqual(self.names(typed), ['Asha Rao'])
+
+    def test_the_last_four_digits_find_a_phone_even_when_they_start_with_a_zero(self):
+        make_customer('+919845020231', 'Zero')
+
+        self.assertEqual(self.names('0231'), ['Zero'])
 
     def test_a_phone_stored_with_spaces_is_found(self):
         make_customer('98765 43210', 'Mina')
@@ -71,6 +77,7 @@ class CustomerSearchTests(CustomerTestCase):
         self.assertEqual(self.names(order.code.lower()), ['Ravi Kumar'])
         self.assertEqual(self.names('VAJ-'), ['Ravi Kumar'])
         self.assertEqual(self.names('nobody'), [])
+        self.assertEqual(self.names('X-9900'), [])   # not the 9900 in a phone
 
     def test_the_list_never_holds_a_full_phone_number(self):
         make_cash_order(self.asha)
@@ -113,12 +120,15 @@ class CustomerSearchTests(CustomerTestCase):
         for number in range(43):
             make_customer(f'+9190000001{number:02d}', f'Customer {number}')
 
-        pages = [self.search(page=page) for page in (1, 2, 3, 4)]
+        newest_first = list(Customer.objects.order_by('-pk').values_list('pk', flat=True))
 
-        self.assertEqual([len(page['results']) for page in pages], [20, 20, 5, 0])
-        self.assertEqual({page['count'] for page in pages}, {45})
-        seen = [row['id'] for page in pages for row in page['results']]
-        self.assertEqual(len(set(seen)), 45)
+        for sort in ('SPENT', 'LAST_ORDER'):   # everyone ties, so the newest come first
+            with self.subTest(sort=sort):
+                pages = [self.search(sort=sort, page=page) for page in (1, 2, 3, 4)]
+                self.assertEqual([len(page['results']) for page in pages], [20, 20, 5, 0])
+                self.assertEqual({page['count'] for page in pages}, {45})
+                seen = [row['id'] for page in pages for row in page['results']]
+                self.assertEqual(seen, newest_first)
 
     def test_a_longer_list_asks_the_database_no_more_questions(self):
         for number in range(10):
@@ -198,30 +208,58 @@ class CustomerDetailTests(CustomerTestCase):
 
         self.assertEqual(orders, [
             {'id': cash.id, 'code': cash.code, 'created_at': '2026-06-17T06:30:00Z',
-             'amount': '125.00', 'payment_method_display': 'Cash on delivery', 'is_paid': False,
+             'amount': '125.00', 'payment_method_display': 'Cash on delivery', 'payment_display': 'To collect',
              'status': 'PENDING', 'status_display': 'To pack'},
             {'id': paid.id, 'code': paid.code, 'created_at': '2026-06-16T06:30:00Z',
-             'amount': '100.00', 'payment_method_display': 'UPI', 'is_paid': True,
+             'amount': '100.00', 'payment_method_display': 'UPI', 'payment_display': 'Paid',
              'status': 'PENDING', 'status_display': 'To pack'},
         ])
 
-    def test_delivered_cash_is_paid_and_an_unpaid_order_waits(self):
-        make_cash_order(self.asha, delivered=DAY)
-        make_order(self.asha, payment_method='UPI', placed=YESTERDAY,
-                   payment_due_at=in_india(DAY, '13:00'))
+    def test_each_order_says_where_its_money_is(self):
+        make_cash_order(self.asha, delivered=DAY, ship_line='Paid')
+        make_order(self.asha, payment_method='UPI', payment_due_at=in_india(DAY, '13:00'),
+                   ship_line='Not paid')
+        make_cash_order(self.asha, status='CANCELLED', ship_line='Not charged')
+        full = make_paid_order(self.asha, '100.00', status='CANCELLED', ship_line='Refunded')
+        refund(full.payment.attempts.get(), '60.00')
+        refund(full.payment.attempts.get(), '40.00')
+        part = make_paid_order(self.asha, '100.00', ship_line='Paid, partly refunded')
+        refund(part.payment.attempts.get(), '99.99')
+        twice = make_paid_order(self.asha, '100.00', ship_line='Paid')
+        refund(capture(twice.payment, '100.00'), '100.00')
+        asked = make_paid_order(self.asha, '100.00', ship_line='Paid')
+        refund(asked.payment.attempts.get(), '100.00', status='REQUESTED')
 
-        orders = self.details(self.asha)['orders']
+        expected = dict(Order.objects.values_list('pk', 'ship_line'))
+        shown = {row['id']: row['payment_display'] for row in self.details(self.asha)['orders']}
 
-        self.assertEqual([row['is_paid'] for row in orders], [True, False])
-        self.assertEqual(orders[1]['status_display'], 'Awaiting payment')
+        self.assertEqual(shown, expected)
+
+    def test_an_unpaid_order_is_waiting(self):
+        make_order(self.asha, payment_method='UPI', payment_due_at=in_india(DAY, '13:00'))
+
+        [order] = self.details(self.asha)['orders']
+
+        self.assertEqual(order['status_display'], 'Awaiting payment')
 
     def test_another_customers_facts_are_not_mixed_in(self):
         make_cash_order(self.ravi, delivered=DAY)
+        make_cash_order(self.ravi, status='CANCELLED')
+        refund(make_paid_order(self.ravi).payment.attempts.get(), '10.00')
+        ConsentRecord.objects.create(customer=self.ravi, purpose='MARKETING', granted=True)
+        Address.objects.create(
+            customer=self.ravi, name='Ravi', phone='+919900011122', line='Home', city='Vizag',
+            pincode='530001', state='AP',
+        )
 
         details = self.details(self.asha)
 
-        self.assertEqual(details['orders'], [])
-        self.assertEqual(details['totals']['spent'], '0.00')
+        for part in ('orders', 'saved_addresses', 'order_addresses', 'consents'):
+            with self.subTest(part=part):
+                self.assertEqual(details[part], [])
+        self.assertEqual(details['totals'], {
+            'orders': 0, 'spent': '0.00', 'cancelled_orders': 0, 'refunded': '0.00',
+        })
 
     def test_more_orders_ask_the_database_no_more_questions(self):
         make_cash_order(self.asha)
@@ -256,10 +294,13 @@ class CustomerAccessTests(CustomerTestCase):
 
 class NameFromFirstOrderTests(RazorpayTestCase, APITestCase):
     def test_the_first_order_names_the_customer(self):
+        other = Customer.objects.create(phone='+919000000002')
+
         self.place_order()
 
         self.customer.refresh_from_db()
-        self.assertEqual(self.customer.name, 'Test Customer')
+        other.refresh_from_db()
+        self.assertEqual((self.customer.name, other.name), ('Test Customer', ''))
 
     def test_a_name_that_is_there_stays(self):
         Customer.objects.filter(pk=self.customer.pk).update(name='Asha Rao')
