@@ -126,6 +126,7 @@ class WhatCountsTests(SalesTestCase):
 
         self.assertEqual(sales['current']['total_sales'], '100.00')
         self.assertEqual(sales['previous']['total_sales'], '30.00')
+        self.assertEqual(self.orders('TOTAL')['amount'], '100.00')
 
     def test_cash_counts_with_its_fee_on_the_day_it_is_delivered(self):
         make_cash_order(self.customer, placed=YESTERDAY, delivered=DAY)
