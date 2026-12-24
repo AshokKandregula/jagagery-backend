@@ -159,6 +159,11 @@ class PublicAllocationContractTests(APITestCase):
 
         self.assert_current_lot_json()
 
+    def test_lot_without_an_origin_sends_empty_text(self):
+        self._lot_on_sale().origin.delete()
+
+        self.assert_current_lot_json(mill='', farms='')
+
     def test_pending_report_is_not_published(self):
         batch = self._lot_on_sale()
         report = self._lab_report(batch, is_cleared=False)
@@ -192,7 +197,7 @@ class PublicAllocationContractTests(APITestCase):
 
         self.assert_current_lot_json(sulphur='Not detected', lab='Envirocare')
 
-    def assert_current_lot_json(self, **lab_facts):
+    def assert_current_lot_json(self, **facts):
         """Compare the JSON a client receives; response.data hides a Decimal sent as a number."""
         batch = Batch.objects.get()
         expected = {
@@ -208,7 +213,7 @@ class PublicAllocationContractTests(APITestCase):
             'lab': '',
             'mill': 'Anakapalli',
             'farms': 'Plot 12',
-            **lab_facts,
+            **facts,
         }
 
         product = self.client.get('/api/products/').json()[0]
