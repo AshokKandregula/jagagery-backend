@@ -38,18 +38,20 @@ class OtpSentSerializer(serializers.Serializer):
     resend_in = serializers.IntegerField(help_text='Seconds until another code can be asked for.')
 
 
-class OtpLimitSerializer(serializers.Serializer):
+class OtpLimitErrorSerializer(serializers.Serializer):
     """No code was sent: a limit was reached."""
 
     detail = serializers.CharField()
     retry_after = serializers.IntegerField(help_text='Seconds until a code can be asked for.')
 
 
-class SignInRefusedSerializer(serializers.Serializer):
+class SignInErrorSerializer(serializers.Serializer):
     """Why the request was refused. A bad field comes as `{"<field>": ["<message>"]}` instead."""
 
     detail = serializers.CharField(required=False)
     phone = serializers.ListField(child=serializers.CharField(), required=False)
+    code = serializers.ListField(child=serializers.CharField(), required=False)
+    consent_fulfilment = serializers.ListField(child=serializers.CharField(), required=False)
 
 
 class OtpVerifySerializer(serializers.Serializer):

@@ -14,10 +14,14 @@ def client_address(request) -> str:
     address = request.META.get('REMOTE_ADDR', '')
     proxies = settings.TRUSTED_PROXY_COUNT
     forwarded = [hop.strip() for hop in request.headers.get('X-Forwarded-For', '').split(',')]
-    if proxies and forwarded[0] and len(forwarded) >= proxies:
+    if proxies and len(forwarded) >= proxies and forwarded[-proxies]:
         address = forwarded[-proxies]
     try:
-        is_ipv6 = ip_address(address).version == 6
+        ip = ip_address(address)
     except ValueError:
         return address
-    return str(ip_network(f'{address}/64', strict=False)) if is_ipv6 else address
+    if ip.version == 4:
+        return str(ip)
+    if ip.ipv4_mapped:   # how a server that listens on IPv6 sees an IPv4 caller
+        return str(ip.ipv4_mapped)
+    return str(ip_network((ip, 64), strict=False))

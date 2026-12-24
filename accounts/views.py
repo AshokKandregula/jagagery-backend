@@ -21,12 +21,12 @@ from .client_address import client_address
 from .models import AuthToken, ConsentRecord, Customer
 from .serializers import (
     CustomerSerializer,
-    OtpLimitSerializer,
+    OtpLimitErrorSerializer,
     OtpRequestSerializer,
     OtpSentSerializer,
     OtpVerifySerializer,
     SignedInSerializer,
-    SignInRefusedSerializer,
+    SignInErrorSerializer,
 )
 from .sign_in_codes import (
     CODE_LIFETIME,
@@ -48,8 +48,8 @@ class OtpRequestView(APIView):
     @extend_schema(
         request=OtpRequestSerializer,
         responses={
-            201: OtpSentSerializer, 400: SignInRefusedSerializer,
-            429: OtpLimitSerializer, 503: SignInRefusedSerializer,
+            201: OtpSentSerializer, 400: SignInErrorSerializer,
+            429: OtpLimitErrorSerializer, 503: SignInErrorSerializer,
         },
     )
     def post(self, request):
@@ -58,7 +58,7 @@ class OtpRequestView(APIView):
         try:
             send_new_code(serializer.validated_data['phone'], client_address(request))
         except TooManyCodes as limit:
-            body = OtpLimitSerializer({'detail': str(limit), 'retry_after': limit.retry_after})
+            body = OtpLimitErrorSerializer({'detail': str(limit), 'retry_after': limit.retry_after})
             return Response(body.data, status=status.HTTP_429_TOO_MANY_REQUESTS)
         except SmsNotSent as failure:
             return Response(
@@ -80,7 +80,7 @@ class OtpVerifyView(APIView):
 
     @extend_schema(
         request=OtpVerifySerializer,
-        responses={200: SignedInSerializer, 400: SignInRefusedSerializer},
+        responses={200: SignedInSerializer, 400: SignInErrorSerializer},
     )
     def post(self, request):
         serializer = OtpVerifySerializer(data=request.data)

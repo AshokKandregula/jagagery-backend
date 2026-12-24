@@ -1,6 +1,6 @@
 """The only way a sign-in code reaches a customer's phone.
 
-No SMS provider is connected yet (hub ticket 37, part 2). When one is, it goes in `send_code`
+No SMS provider is connected yet. When one is, it goes in `send_code`
 and nothing else changes.
 """
 

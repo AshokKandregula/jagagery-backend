@@ -53,9 +53,28 @@ class ClientAddressTests(SimpleTestCase):
             '198.51.100.1',
         )
 
+    @override_settings(TRUSTED_PROXY_COUNT=2)
+    def test_behind_two_proxies_the_first_of_them_wrote_the_address(self):
+        self.assertEqual(
+            self._address(
+                REMOTE_ADDR='10.0.0.1', HTTP_X_FORWARDED_FOR='1.1.1.1, 198.51.100.1, 10.0.0.2',
+            ),
+            '198.51.100.1',
+        )
+
     @override_settings(TRUSTED_PROXY_COUNT=1)
     def test_a_request_that_did_not_pass_the_proxy_counts_as_itself(self):
         self.assertEqual(self._address(REMOTE_ADDR='203.0.113.7'), '203.0.113.7')
+
+    @override_settings(TRUSTED_PROXY_COUNT=1)
+    def test_a_caller_cannot_hide_behind_an_empty_first_entry(self):
+        self.assertEqual(
+            self._address(REMOTE_ADDR='10.0.0.1', HTTP_X_FORWARDED_FOR=', 198.51.100.1'),
+            '198.51.100.1',
+        )
+
+    def test_ipv4_callers_stay_apart_on_a_server_that_listens_on_ipv6(self):
+        self.assertEqual(self._address(REMOTE_ADDR='::ffff:203.0.113.7'), '203.0.113.7')
 
     def test_one_home_network_is_one_address_on_ipv6(self):
         self.assertEqual(
@@ -147,7 +166,8 @@ class AskForACodeTests(APITestCase):
             self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self._age(minutes=50)
 
-        response = self._ask()
+        with self.assertLogs('accounts.sign_in_codes', 'WARNING'):
+            response = self._ask()
         self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
         self.assertAlmostEqual(response.data['retry_after'], 10 * 60, delta=2)
         self.assertIn('your connection', response.data['detail'])
@@ -205,6 +225,14 @@ class TryACodeTests(APITestCase):
         if old != new:   # one time in a million they are the same
             self.assertEqual(self._try(old).status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(self._try(new).status_code, status.HTTP_200_OK)
+        self.assertEqual(self._try(old).status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_a_code_cannot_be_checked_without_the_secret_key(self):
+        code = ask_for_code(self, PHONE)
+        with override_settings(SECRET_KEY='another-key-than-the-server-has'):
+            self.assertRefused(
+                self._try(code), 'That code is not right. You have 4 tries left.',
+            )
 
     def test_an_expired_code_is_refused(self):
         code = ask_for_code(self, PHONE)

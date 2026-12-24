@@ -195,19 +195,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SignInRefused'
+                $ref: '#/components/schemas/SignInError'
           description: ''
         '429':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OtpLimit'
+                $ref: '#/components/schemas/OtpLimitError'
           description: ''
         '503':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SignInRefused'
+                $ref: '#/components/schemas/SignInError'
           description: ''
   /api/auth/otp/verify/:
     post:
@@ -241,7 +241,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SignInRefused'
+                $ref: '#/components/schemas/SignInError'
           description: ''
   /api/auth/sign-out/:
     post:
@@ -2532,7 +2532,7 @@ components:
       - ship_pincode
       - ship_state
       - status_display
-    OtpLimit:
+    OtpLimitError:
       type: object
       description: 'No code was sent: a limit was reached.'
       properties:
@@ -3148,7 +3148,7 @@ components:
           $ref: '#/components/schemas/OutcomeEnum'
       required:
       - outcome
-    SignInRefused:
+    SignInError:
       type: object
       description: 'Why the request was refused. A bad field comes as `{"<field>":
         ["<message>"]}` instead.'
@@ -3156,6 +3156,14 @@ components:
         detail:
           type: string
         phone:
+          type: array
+          items:
+            type: string
+        code:
+          type: array
+          items:
+            type: string
+        consent_fulfilment:
           type: array
           items:
             type: string
