@@ -49,7 +49,7 @@ class PaymentsInTheDjangoAdminTests(RazorpayTestCase):
     def test_an_unpaid_orders_status_and_due_time_are_read_only(self):
         for order, is_locked in ((self.online, True), (self.cash, False)):
             page = self.client.get(reverse('admin:orders_order_change', args=[order.pk]))
-            self.assertEqual('name="status"' not in page.content.decode(), is_locked)
+            self.assertNotContains(page, 'name="status"')
             self.assertNotContains(page, 'name="payment_due_at')
             for field in ('payment_method', 'total'):
                 self.assertEqual(f'name="{field}"' not in page.content.decode(), is_locked)

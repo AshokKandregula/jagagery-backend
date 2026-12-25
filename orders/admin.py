@@ -21,15 +21,15 @@ class OrderAdmin(admin.ModelAdmin):
     # GST is the sum of the lines' frozen tax; editing it here would break that.
     # Clearing the due time by hand would send an unpaid order to the mill.
     # Without its key an order sent twice would be placed twice.
-    readonly_fields = ['tax', 'payment_due_at', 'request_key']
+    # A cancel must also give the packs back to their lots; saving here would not.
+    readonly_fields = ['tax', 'payment_due_at', 'request_key', 'status']
     inlines = [OrderItemInline]
     # The customer may be paying exactly this amount, this way, right now.
     LOCKED_UNTIL_PAID = [
-        'status', 'payment_method', 'subtotal', 'discount', 'shipping', 'total', 'coupon_code',
+        'payment_method', 'subtotal', 'discount', 'shipping', 'total', 'coupon_code',
     ]
 
     def get_readonly_fields(self, request, obj=None):
-        # Until it is paid, only a payment or reconcile_payments may move an order.
         unpaid = obj is not None and obj.payment_due_at is not None
         return [*self.readonly_fields, *self.LOCKED_UNTIL_PAID] if unpaid else self.readonly_fields
 

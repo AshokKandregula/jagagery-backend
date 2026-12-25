@@ -17,12 +17,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from accounts.models import OtpCode
+from accounts.testing import ask_for_code
 from catalog.models import Batch, InventoryItem, Product, ProductVariant
 from compliance.models import LabReport
 from payments.testing import KEY_SECRET, sign, use_fake_razorpay
@@ -30,7 +29,6 @@ from payments.testing import KEY_SECRET, sign, use_fake_razorpay
 User = get_user_model()
 
 
-@override_settings(OTP_ACCEPT_ANY_CODE=False)   # the real code check, whatever DEBUG is locally
 class OrderJourneyTests(APITestCase):
     phone = '+919845011111'
 
@@ -71,9 +69,7 @@ class OrderJourneyTests(APITestCase):
 
     def _customer_token(self):
         self.client.credentials()
-        res = self.client.post('/api/auth/otp/request/', {'phone': self.phone}, format='json')
-        self.assertIn(res.status_code, (status.HTTP_200_OK, status.HTTP_201_CREATED), res.data)
-        code = OtpCode.objects.filter(phone=self.phone, is_used=False).first().code
+        code = ask_for_code(self, self.phone)
         res = self.client.post('/api/auth/otp/verify/', {
             'phone': self.phone, 'code': code, 'consent_fulfilment': True,
         }, format='json')
