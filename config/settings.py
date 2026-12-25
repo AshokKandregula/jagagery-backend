@@ -33,11 +33,9 @@ SECRET_KEY = os.environ.get('SECRET_KEY')
 # .env values are strings, so we compare to the text "True".
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-# TEMPORARY, development only: no SMS provider is connected yet, so nobody can
-# receive a sign-in code. While DEBUG is on, customer sign-in accepts ANY six-digit
-# code. It follows DEBUG on purpose, so it can never be on in production.
-# Remove this (and its branch in accounts/views.py) when SMS sending is integrated.
-OTP_ACCEPT_ANY_CODE = DEBUG
+# How many of our own proxies stand in front of the server. Limits on public endpoints count
+# internet addresses, and behind a proxy the address is in X-Forwarded-For. 0: no proxy.
+TRUSTED_PROXY_COUNT = int(os.environ.get('TRUSTED_PROXY_COUNT') or 0)
 
 ALLOWED_HOSTS = []
 
@@ -164,7 +162,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# "Today" (orders today, lot expiry, what can be sold) starts at midnight in India.
+# USE_TZ below keeps the stored times in UTC.
+TIME_ZONE = 'Asia/Kolkata'
 
 USE_I18N = True
 
@@ -180,6 +180,9 @@ STATIC_URL = 'static/'
 # Django REST Framework — use drf-spectacular to describe every endpoint.
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # Send times in UTC ("...Z") as stored, not converted to TIME_ZONE: the mobile
+    # app cuts the date out of this text.
+    'DATETIME_FORMAT': None,
 }
 
 # The OpenAPI document that the admin/web/mobile apps are generated/validated against.

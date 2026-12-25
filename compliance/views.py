@@ -37,6 +37,7 @@ class CertificateOfOriginView(APIView):
             for s in batch.production_steps.all()
         ]
 
+        moisture = report.moisture_pct
         return Response({
             'lot': batch.batch_code,
             'pressed_on': batch.manufactured_on,
@@ -44,7 +45,7 @@ class CertificateOfOriginView(APIView):
             'mill': origin.mill if origin else '',
             'farms': origin.farms if origin else '',
             'sulphur': report.sulphur_label,          # "Not detected"
-            'moisture_pct': report.moisture_pct,
+            'moisture_pct': None if moisture is None else str(moisture),
             'lab': report.lab_name,
             'report_date': report.report_date,
             'fssai_licence': report.fssai_licence,
