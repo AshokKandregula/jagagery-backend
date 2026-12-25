@@ -33,11 +33,9 @@ SECRET_KEY = os.environ.get('SECRET_KEY')
 # .env values are strings, so we compare to the text "True".
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-# TEMPORARY, development only: no SMS provider is connected yet, so nobody can
-# receive a sign-in code. While DEBUG is on, customer sign-in accepts ANY six-digit
-# code. It follows DEBUG on purpose, so it can never be on in production.
-# Remove this (and its branch in accounts/views.py) when SMS sending is integrated.
-OTP_ACCEPT_ANY_CODE = DEBUG
+# How many of our own proxies stand in front of the server. Limits on public endpoints count
+# internet addresses, and behind a proxy the address is in X-Forwarded-For. 0: no proxy.
+TRUSTED_PROXY_COUNT = int(os.environ.get('TRUSTED_PROXY_COUNT') or 0)
 
 ALLOWED_HOSTS = []
 
@@ -118,6 +116,9 @@ RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
 # The secret being replaced, kept while Razorpay may still sign with it.
 RAZORPAY_WEBHOOK_SECRET_PREVIOUS = os.environ.get('RAZORPAY_WEBHOOK_SECRET_PREVIOUS', '')
 RAZORPAY_CURRENCY = os.environ.get('RAZORPAY_CURRENCY', 'INR')
+# Fill the customer's phone number in on Razorpay's window. Personal data: turn it on
+# only once the privacy page names Razorpay.
+RAZORPAY_SEND_PHONE = os.environ.get('RAZORPAY_SEND_PHONE', 'False') == 'True'
 
 # Facts about the shop that customers read. Each is shown as "not given yet" while empty.
 PACKER_NAME = os.environ.get('PACKER_NAME', '').strip()
@@ -148,6 +149,7 @@ if 'test' in sys.argv:
     # Nor may a test's answer depend on what a developer's .env says about the shop.
     PACKER_NAME = PACKER_ADDRESS = CUSTOMER_CARE_PHONE = CUSTOMER_CARE_EMAIL = ''
     FSSAI_LICENCE = ''
+    RAZORPAY_SEND_PHONE = False
 
 
 # Password validation
@@ -174,7 +176,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# "Today" (orders today, lot expiry, what can be sold) starts at midnight in India.
+# USE_TZ below keeps the stored times in UTC.
+TIME_ZONE = 'Asia/Kolkata'
 
 USE_I18N = True
 
@@ -190,6 +194,9 @@ STATIC_URL = 'static/'
 # Django REST Framework — use drf-spectacular to describe every endpoint.
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # Send times in UTC ("...Z") as stored, not converted to TIME_ZONE: the mobile
+    # app cuts the date out of this text.
+    'DATETIME_FORMAT': None,
 }
 
 # The OpenAPI document that the admin/web/mobile apps are generated/validated against.
@@ -204,4 +211,6 @@ SPECTACULAR_SETTINGS = {
     # operation ids and tags changed with the machine that generated the schema.
     # '' keeps the committed contract exactly as it is (ids like api_orders_create).
     'SCHEMA_PATH_PREFIX': '',
+    # Keeps the name the clients know: a second list of these statuses would rename it.
+    'ENUM_NAME_OVERRIDES': {'PaymentStatusEnum': 'payments.models.Payment.Status'},
 }

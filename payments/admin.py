@@ -25,7 +25,10 @@ class PaymentAdmin(admin.ModelAdmin):
         return not _is_online(obj) and super().has_change_permission(request, obj)
 
     def has_delete_permission(self, request, obj=None):
-        return not _is_online(obj) and super().has_delete_permission(request, obj)
+        """A customer may still pay the Razorpay order of a payment switched to cash."""
+        has_razorpay_order = obj is not None and obj.razorpay_order_id is not None
+        is_kept = _is_online(obj) or has_razorpay_order
+        return not is_kept and super().has_delete_permission(request, obj)
 
 
 def _is_online(payment):

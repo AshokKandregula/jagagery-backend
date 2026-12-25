@@ -8,6 +8,7 @@ from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator, UniqueValidator
 
@@ -21,9 +22,14 @@ from catalog.models import (
     ProductVariant,
 )
 from compliance.models import LabReport, LotOrigin, ProductionStep
-from orders.models import Coupon, Order, WholesaleQuote
-from payments.models import PaymentRefund
-from orders.serializers import WholesaleQuoteSerializer
+from orders.cancellation import MILL_REASONS
+from orders.models import Cancellation, Coupon, Order, WholesaleQuote
+from orders.serializers import OrderReadSerializer, WholesaleQuoteSerializer
+from payments.cancel import OrderMoney
+from payments.models import Payment, PaymentAttempt, PaymentRefund
+from payments.paise import from_paise
+from payments.payment_state import CancelRefundState
+from payments.refunds import is_not_ours_to_keep, next_to_refund, paid_the_order
 
 
 User = get_user_model()
@@ -137,6 +143,91 @@ class StaffOrderStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=Order.Status.choices)
 
 
+def _staff_name(user) -> str:
+    return (user.first_name or user.username) if user else ''
+
+
+class StaffOrderCancelSerializer(serializers.Serializer):
+    """Why the mill cancels an order. Another reason needs a note that says which."""
+
+    reason = serializers.ChoiceField(choices=[(r.value, r.label) for r in MILL_REASONS])
+    note = serializers.CharField(
+        max_length=200, required=False, allow_blank=True, default='',
+        help_text='Only staff see it.',
+    )
+
+    def validate(self, attrs):
+        if attrs['reason'] == Cancellation.Reason.OTHER and not attrs['note']:
+            raise serializers.ValidationError({'note': 'Say in a few words what the reason is.'})
+        return attrs
+
+
+class StaffCancellationSerializer(serializers.ModelSerializer):
+    """Who cancelled an order, when and why."""
+
+    cancelled_by_display = serializers.CharField(source='get_cancelled_by_display', read_only=True)
+    staff_name = serializers.SerializerMethodField(help_text='Empty unless staff cancelled it.')
+    reason_display = serializers.CharField(source='get_reason_display', read_only=True)
+    cancelled_at = serializers.DateTimeField(source='created_at', read_only=True)
+
+    class Meta:
+        model = Cancellation
+        fields = [
+            'cancelled_by', 'cancelled_by_display', 'staff_name', 'reason', 'reason_display',
+            'note', 'cancelled_at',
+        ]
+
+    def get_staff_name(self, obj) -> str:
+        return _staff_name(obj.staff)
+
+
+class StaffOrderSerializer(OrderReadSerializer):
+    """An order as the mill sees it: with its cancel and what is still to be refunded."""
+
+    cancellation = serializers.SerializerMethodField(
+        help_text='Null for a live order and for one cancelled before this was recorded.',
+    )
+    refund_state = serializers.SerializerMethodField(
+        help_text='Null while no online money has to go back.',
+    )
+    refund_state_display = serializers.SerializerMethodField()
+    refund_due = serializers.SerializerMethodField(
+        help_text='Rupees that have to go back and that Razorpay has not taken on yet.',
+    )
+
+    class Meta(OrderReadSerializer.Meta):
+        fields = [
+            *OrderReadSerializer.Meta.fields,
+            'cancellation', 'refund_state', 'refund_state_display', 'refund_due',
+        ]
+
+    @staticmethod
+    def _money(order):
+        """The money that has to go back; None for an order that keeps its payment."""
+        money = OrderMoney.of(order) if is_not_ours_to_keep(order) else None
+        is_live_cash = money and order.status != Order.Status.CANCELLED and not money.received
+        return None if is_live_cash else money
+
+    @extend_schema_field(StaffCancellationSerializer(allow_null=True))
+    def get_cancellation(self, obj):
+        record = getattr(obj, 'cancellation', None)
+        return StaffCancellationSerializer(record).data if record else None
+
+    @extend_schema_field(serializers.ChoiceField(choices=CancelRefundState.choices, allow_null=True))
+    def get_refund_state(self, obj):
+        money = self._money(obj)
+        return money.refund_state.value if money else None
+
+    def get_refund_state_display(self, obj) -> str:
+        money = self._money(obj)
+        return money.refund_state.label if money else ''
+
+    @extend_schema_field(serializers.DecimalField(max_digits=10, decimal_places=2))
+    def get_refund_due(self, obj):
+        money = self._money(obj)
+        return str(money.not_taken_on) if money else '0.00'
+
+
 class StaffRefundCreateSerializer(serializers.Serializer):
     """Ask for a refund. Leave `amount` out to refund everything that is left."""
 
@@ -158,13 +249,84 @@ class StaffRefundSerializer(serializers.ModelSerializer):
 
     amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+    request_key = serializers.CharField(
+        source='idempotency_key', read_only=True,
+        help_text='Send the refund request again with it while the status is REQUESTED.',
+    )
+    requested_by_name = serializers.SerializerMethodField(
+        help_text='Empty when no staff member asked for it.',
+    )
 
     class Meta:
         model = PaymentRefund
         fields = [
             'id', 'amount', 'status', 'status_display', 'reason',
-            'razorpay_refund_id', 'created_at',
+            'razorpay_refund_id', 'created_at', 'request_key', 'requested_by_name',
         ]
+
+    def get_requested_by_name(self, obj) -> str:
+        return _staff_name(obj.requested_by)
+
+
+class StaffPaymentAttemptSerializer(serializers.ModelSerializer):
+    """One try of the customer to pay online."""
+
+    reference = serializers.CharField(source='razorpay_payment_id', read_only=True)
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = PaymentAttempt
+        fields = [
+            'reference', 'amount', 'status', 'status_display', 'method', 'error_code', 'created_at',
+        ]
+
+
+class StaffPaymentSerializer(serializers.ModelSerializer):
+    """How an order is paid, every try and refund, and what can be refunded next."""
+
+    provider_display = serializers.CharField(source='get_provider_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    reference = serializers.CharField(source='provider_ref', read_only=True)
+    attempts = StaffPaymentAttemptSerializer(many=True, read_only=True)
+    refunds = serializers.SerializerMethodField()
+    refundable_amount = serializers.SerializerMethodField(
+        help_text='The most one refund can send back now, in rupees.',
+    )
+    is_extra_payment = serializers.SerializerMethodField(
+        help_text='True if that is not the payment that paid the order: refunding it '
+                  'does not cancel the order.',
+    )
+
+    class Meta:
+        model = Payment
+        fields = [
+            'provider', 'provider_display', 'status', 'status_display', 'amount', 'handling_fee',
+            'paid_at', 'reference', 'attempts', 'refunds', 'refundable_amount', 'is_extra_payment',
+        ]
+
+    @extend_schema_field(StaffRefundSerializer(many=True))
+    def get_refunds(self, obj):
+        refunds = PaymentRefund.objects.filter(attempt__payment=obj).select_related('requested_by')
+        return StaffRefundSerializer(refunds.order_by('created_at', 'id'), many=True).data
+
+    @extend_schema_field(serializers.DecimalField(max_digits=10, decimal_places=2))
+    def get_refundable_amount(self, obj):
+        attempt = next_to_refund(obj.order)
+        return str(from_paise(attempt.refundable_paise if attempt else 0))
+
+    def get_is_extra_payment(self, obj) -> bool:
+        attempt = next_to_refund(obj.order)
+        return attempt is not None and not paid_the_order(attempt)
+
+
+class StaffOrderDetailSerializer(StaffOrderSerializer):
+    """One order as the mill sees it, with its payment."""
+
+    payment = StaffPaymentSerializer(read_only=True, allow_null=True, default=None)
+
+    class Meta(StaffOrderSerializer.Meta):
+        fields = [*StaffOrderSerializer.Meta.fields, 'payment']
 
 
 class StaffProductVariantCreateSerializer(serializers.ModelSerializer):

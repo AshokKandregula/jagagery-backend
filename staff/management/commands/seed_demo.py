@@ -19,7 +19,7 @@ from payments.models import Payment
 PRODUCTS = [
     {'name': 'Anakapalli Bellam Block', 'subtitle': 'Fresh-pressed in wooden moulds', 'description': 'Single-origin sugarcane jaggery with a clean caramel finish.', 'sku': 'VAJ-SUG-BLK-500', 'form': 'BLOCK', 'grams': 500, 'price': '180', 'mrp': '210', 'uses': ['chai', 'payasam', 'daily'], 'rating': '4.9', 'reviews': 84, 'lot': 'AJ-114', 'stock': 620},
     {'name': 'Family Bellam Block', 'subtitle': 'The everyday 1 kg block', 'description': 'A larger kitchen block from the same traceable cooperative.', 'sku': 'VAJ-SUG-BLK-1000', 'form': 'BLOCK', 'grams': 1000, 'price': '330', 'mrp': '360', 'uses': ['daily', 'payasam'], 'rating': '4.8', 'reviews': 61, 'lot': 'AJ-114-FAM', 'stock': 96},
-    {'name': 'Bellam Cubes', 'subtitle': 'Portioned for chai', 'description': 'Neat, quick-dissolving cubes without sulphur or bleach.', 'sku': 'VAJ-SUG-CUB-400', 'form': 'CUBES', 'grams': 400, 'price': '220', 'mrp': '250', 'uses': ['chai', 'coffee'], 'rating': '4.8', 'reviews': 47, 'lot': 'AJ-114-CUB', 'stock': 14},
+    {'name': 'Bellam Cubes', 'subtitle': 'Portioned for chai', 'description': 'Neat, quick-dissolving cubes for chai and coffee.', 'sku': 'VAJ-SUG-CUB-400', 'form': 'CUBES', 'grams': 400, 'price': '220', 'mrp': '250', 'uses': ['chai', 'coffee'], 'rating': '4.8', 'reviews': 47, 'lot': 'AJ-114-CUB', 'stock': 14},
     {'name': 'Bellam Powder', 'subtitle': 'Loose, fine and ready to measure', 'description': 'Fine jaggery for baking, drinks and quick everyday cooking.', 'sku': 'VAJ-SUG-PWD-500', 'form': 'POWDER', 'grams': 500, 'price': '195', 'mrp': '225', 'uses': ['baking', 'chai', 'daily'], 'rating': '4.7', 'reviews': 39, 'lot': 'AJ-114-PWD', 'stock': 9},
     {'name': 'Liquid Bellam', 'subtitle': 'Pourable cane sweetness', 'description': 'Slow-filtered liquid jaggery for breakfast and desserts.', 'sku': 'VAJ-SUG-LQD-350', 'form': 'LIQUID', 'grams': 350, 'price': '240', 'mrp': '275', 'uses': ['baking', 'breakfast'], 'rating': '4.7', 'reviews': 26, 'lot': 'AJ-114-LQD', 'stock': 7},
     {'name': 'Harvest Box', 'subtitle': 'Three forms, one Anakapalli lot', 'description': 'A giftable collection of block, cubes and powder.', 'sku': 'VAJ-SUG-BOX-1400', 'form': 'BLOCK', 'grams': 1400, 'price': '690', 'mrp': '760', 'uses': ['gifting', 'daily'], 'rating': '4.9', 'reviews': 18, 'lot': 'AJ-114-BOX', 'stock': 12},
@@ -40,7 +40,7 @@ class Command(BaseCommand):
                     'jaggery_type': Product.JaggeryType.SUGARCANE,
                     'subtitle': spec['subtitle'], 'description': spec['description'],
                     'use_cases': spec['uses'],
-                    'nutrition': {'iron_mg': '11.4', 'sucrose_g': '72', 'sulphur': 'None', 'moisture_pct': '4.1'},
+                    'nutrition': {'iron_mg': '11.4', 'sucrose_g': '72'},
                     'rating': Decimal(spec['rating']),
                     'review_count': spec['reviews'], 'is_published': False,
                 },
@@ -57,7 +57,7 @@ class Command(BaseCommand):
                 defaults={
                     'manufactured_on': date(2026, 1, 12),
                     'expires_on': date(2026, 10, 12),
-                    'purity_note': 'Sulphur not detected · no bleach · single origin',
+                    'purity_note': 'Single origin',
                     'pressed_kg': Decimal('1240') if index == 0 else Decimal('180'),
                     'remaining_kg': Decimal('310') if index == 0 else Decimal(str(spec['stock'] * spec['grams'] / 1000)),
                     'status': Batch.Status.OPEN,
@@ -66,7 +66,13 @@ class Command(BaseCommand):
             InventoryItem.objects.update_or_create(variant=variant, batch=batch, defaults={'quantity': spec['stock']})
             LabReport.objects.update_or_create(
                 batch=batch,
-                defaults={'lab_name': 'Envirocare Labs', 'report_date': date(2026, 1, 13), 'sulphur_detected': False, 'moisture_pct': Decimal('4.1'), 'best_before': date(2026, 10, 12), 'fssai_licence': '10021003000456', 'is_cleared': True},
+                defaults={
+                    'lab_name': 'Envirocare Labs', 'report_date': date(2026, 1, 13),
+                    'sulphur_detected': False, 'moisture_pct': Decimal('4.1'),
+                    'best_before': date(2026, 10, 12), 'is_cleared': True,
+                    # Explicit blank: a rerun keeps the stored value of any field left out here.
+                    'fssai_licence': '',
+                },
             )
             LotOrigin.objects.update_or_create(
                 batch=batch,
@@ -77,7 +83,7 @@ class Command(BaseCommand):
                 ('Cane crushed', 'Crushed within four hours of cutting', date(2026, 1, 11)),
                 ('Open-pan boil', 'Nine hours in an iron kadhai', date(2026, 1, 12)),
                 ('Set and sealed', 'Pressed in wooden moulds', date(2026, 1, 12)),
-                ('Lab cleared', 'Sulphur not detected · moisture 4.1%', date(2026, 1, 13)),
+                ('Lab cleared', 'Results are in the report', date(2026, 1, 13)),
             ]:
                 ProductionStep.objects.update_or_create(batch=batch, label=label, defaults={'detail': detail, 'happened_on': happened_on})
             product.is_published = True
@@ -121,7 +127,7 @@ class Command(BaseCommand):
         shipment, _ = Shipment.objects.update_or_create(order=tracked_order, defaults={'courier': 'Delhivery', 'awb': '8829110234', 'status': Shipment.Status.IN_TRANSIT, 'expected_delivery': timezone.localdate() + timedelta(days=1), 'delivery_partner_name': 'Ramesh K.', 'delivery_partner_phone': '+919900000100', 'map_latitude': Decimal('17.686815'), 'map_longitude': Decimal('83.218483')})
         for hours, label, detail in [
             (30, 'Order placed', 'Lot AJ-114 reserved'),
-            (26, 'Packed at the mill', 'Certificate and lab report enclosed'),
+            (26, 'Packed at the mill', 'Packed from lot AJ-114'),
             (14, 'Left Anakapalli hub', 'Delhivery line haul'),
             (2, 'Out for delivery', 'Your local delivery partner has the parcel'),
         ]:

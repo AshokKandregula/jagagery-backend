@@ -1,3 +1,5 @@
+"""JSON shapes of the public catalog: products, their packs and the lot on sale."""
+
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 
@@ -25,10 +27,12 @@ class CurrentLotSerializer(serializers.Serializer):
 
 
 def allocation_lot_payload(allocation) -> dict:
-    """Return customer-safe lot facts for one already-vetted allocation."""
+    """Return customer-safe lot facts; an uncleared lab report counts as no report."""
     batch = allocation.batch
     report = getattr(batch, 'lab_report', None)
-    return {
+    if report and not report.is_cleared:
+        report = None
+    return CurrentLotSerializer({
         'id': batch.id,
         'code': batch.batch_code,
         'pressed_on': batch.manufactured_on,
@@ -41,7 +45,7 @@ def allocation_lot_payload(allocation) -> dict:
         'lab': getattr(report, 'lab_name', ''),
         'mill': getattr(getattr(batch, 'origin', None), 'mill', ''),
         'farms': getattr(getattr(batch, 'origin', None), 'farms', ''),
-    }
+    }).data
 
 
 class OrganicCertificateSerializer(serializers.ModelSerializer):

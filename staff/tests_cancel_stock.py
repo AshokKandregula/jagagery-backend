@@ -92,12 +92,15 @@ class CancelReturnsStockTests(RazorpayTestCase):
         self.assertEqual(order.status, Order.Status.PENDING)
         self.assertEqual(self.packs(), [8, 0])
 
-    def test_money_that_arrives_after_the_cancel_is_owed_back_and_moves_no_packs(self):
+    def test_money_that_arrives_after_the_cancel_goes_back_and_moves_no_packs(self):
         order = self.place_paid_order()
         self.move(order, 'CANCELLED')
         self.deliver('order.paid', {'payment': self.razorpay.pay('order_1', 'pay_2')})
         order.refresh_from_db()
         self.assertEqual(order.status, Order.Status.CANCELLED)
         self.assertEqual(self.packs(), [10, 1])
-        owed = PaymentAttempt.objects.to_give_back().values_list('owed_paise', flat=True)
-        self.assertEqual(list(owed), [42700, 42700])
+        self.assertEqual(
+            [(refund['payment_id'], refund['amount']) for refund in self.razorpay.refunds.values()],
+            [('pay_1', 42700), ('pay_2', 42700)],
+        )
+        self.assertFalse(PaymentAttempt.objects.to_give_back().exists())
