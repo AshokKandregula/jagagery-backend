@@ -167,7 +167,7 @@ paths:
   /api/auth/otp/request/:
     post:
       operationId: api_auth_otp_request_create
-      description: 'Step 1: generate a one-time code for a phone number.'
+      description: 'Step 1: send a one-time code to a phone number.'
       tags:
       - api
       requestBody:
@@ -183,12 +183,32 @@ paths:
               $ref: '#/components/schemas/OtpRequest'
         required: true
       security:
-      - cookieAuth: []
-      - basicAuth: []
       - {}
       responses:
         '201':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpSent'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpLimitError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInError'
+          description: ''
   /api/auth/otp/verify/:
     post:
       operationId: api_auth_otp_verify_create
@@ -209,16 +229,31 @@ paths:
               $ref: '#/components/schemas/OtpVerify'
         required: true
       security:
-      - cookieAuth: []
-      - basicAuth: []
       - {}
       responses:
         '200':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Customer'
+                $ref: '#/components/schemas/SignedIn'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInError'
+          description: ''
+  /api/auth/sign-out/:
+    post:
+      operationId: api_auth_sign_out_create
+      description: End this session. The customer's other devices stay signed in.
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/batches/{batch_code}/certificate/:
     get:
       operationId: api_batches_certificate_retrieve
@@ -2497,6 +2532,18 @@ components:
       - ship_pincode
       - ship_state
       - status_display
+    OtpLimitError:
+      type: object
+      description: 'No code was sent: a limit was reached.'
+      properties:
+        detail:
+          type: string
+        retry_after:
+          type: integer
+          description: Seconds until a code can be asked for.
+      required:
+      - detail
+      - retry_after
     OtpRequest:
       type: object
       description: 'Body for ''send me a code'': just the phone number.'
@@ -2506,6 +2553,22 @@ components:
           maxLength: 20
       required:
       - phone
+    OtpSent:
+      type: object
+      description: A code is on its way.
+      properties:
+        detail:
+          type: string
+        expires_in:
+          type: integer
+          description: Seconds until the code stops working.
+        resend_in:
+          type: integer
+          description: Seconds until another code can be asked for.
+      required:
+      - detail
+      - expires_in
+      - resend_in
     OtpVerify:
       type: object
       description: 'Body for ''here is my code'': phone + code + the two consent flags.'
@@ -3085,6 +3148,40 @@ components:
           $ref: '#/components/schemas/OutcomeEnum'
       required:
       - outcome
+    SignInError:
+      type: object
+      description: 'Why the request was refused. A bad field comes as `{"<field>":
+        ["<message>"]}` instead.'
+      properties:
+        detail:
+          type: string
+        phone:
+          type: array
+          items:
+            type: string
+        code:
+          type: array
+          items:
+            type: string
+        consent_fulfilment:
+          type: array
+          items:
+            type: string
+        consent_marketing:
+          type: array
+          items:
+            type: string
+    SignedIn:
+      type: object
+      description: 'The new session: the only answer that ever contains its token.'
+      properties:
+        token:
+          type: string
+        customer:
+          $ref: '#/components/schemas/Customer'
+      required:
+      - customer
+      - token
     StaffAuthResponse:
       type: object
       description: Shared success envelope returned by staff signup and sign-in.

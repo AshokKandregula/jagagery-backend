@@ -97,6 +97,14 @@ class CertificateOfOriginTests(APITestCase):
         self.assertEqual(response.data['mill'], 'Anakapalli, Andhra Pradesh')
         self.assertEqual(response.data['fssai_licence'], '10021003000456')
         self.assertEqual(len(response.data['production_log']), 1)
+        self.assertEqual(response.json()['moisture_pct'], '4.1')
+
+    def test_certificate_without_a_moisture_reading_says_null(self):
+        LabReport.objects.create(
+            batch=self.batch, lab_name='Envirocare', report_date=date(2026, 1, 19),
+            is_cleared=True,
+        )
+        self.assertIsNone(self.client.get(self._url()).json()['moisture_pct'])
 
     def test_no_certificate_until_cleared(self):
         LabReport.objects.create(

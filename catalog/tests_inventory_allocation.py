@@ -154,6 +154,18 @@ class PublicAllocationContractTests(APITestCase):
         self.assertIsNone(response.data['current_lot']['moisture_pct'])
         self.assertEqual(response.data['current_lot']['lab'], '')
 
+    def test_lot_weights_and_moisture_are_sent_as_text(self):
+        allocation = self._cleared_allocation('LOT-TEXT', manufactured_days_ago=1, quantity=5)
+        LabReport.objects.filter(batch=allocation.batch).update(moisture_pct=Decimal('4.0'))
+
+        product = self.client.get('/api/products/').json()[0]
+
+        for lot in (product['current_lot'], product['variants'][0]['current_lot']):
+            self.assertEqual(lot['pressed_kg'], '20.00')
+            self.assertEqual(lot['remaining_kg'], '10.00')
+            self.assertEqual(lot['moisture_pct'], '4.0')
+            self.assertEqual(lot['best_before'], str(self.today + timedelta(days=30)))
+
     def test_lot_without_a_report_sends_no_lab_facts(self):
         self._lot_on_sale()
 

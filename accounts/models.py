@@ -33,13 +33,16 @@ class OtpCode(models.Model):
     """A one-time 6-digit passcode sent to a phone to prove ownership of the number."""
 
     phone = models.CharField(max_length=20)          # not unique: a phone can request several
-    code = models.CharField(max_length=6)            # the 6 digits we texted
+    # Never the digits themselves: a keyed hash (sign_in_codes.py). The column is still `code`.
+    code_hash = models.CharField(max_length=64, db_column='code')
+    address_hash = models.CharField(max_length=64, blank=True)   # who asked, for the limits
+    wrong_tries = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()              # after this moment the code is dead
     is_used = models.BooleanField(default=False)     # a code may be redeemed only once
 
     class Meta:
-        ordering = ['-created_at']                   # newest first
+        ordering = ['-created_at', '-pk']            # newest first
 
     def __str__(self):
         return f'OTP for {self.phone} ({"used" if self.is_used else "active"})'
@@ -47,6 +50,13 @@ class OtpCode(models.Model):
     def is_valid(self):
         """True only if the code has not been used AND has not expired."""
         return (not self.is_used) and timezone.now() < self.expires_at
+
+
+class SignInLock(models.Model):
+    """A row that requests for sign-in codes queue on (sign_in_codes.py). It holds no data."""
+
+    def __str__(self):
+        return f'Lock {self.pk}'
 
 
 class ConsentRecord(models.Model):
