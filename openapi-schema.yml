@@ -167,7 +167,7 @@ paths:
   /api/auth/otp/request/:
     post:
       operationId: api_auth_otp_request_create
-      description: 'Step 1: generate a one-time code for a phone number.'
+      description: 'Step 1: send a one-time code to a phone number.'
       tags:
       - api
       requestBody:
@@ -183,12 +183,32 @@ paths:
               $ref: '#/components/schemas/OtpRequest'
         required: true
       security:
-      - cookieAuth: []
-      - basicAuth: []
       - {}
       responses:
         '201':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpSent'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInError'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpLimitError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInError'
+          description: ''
   /api/auth/otp/verify/:
     post:
       operationId: api_auth_otp_verify_create
@@ -209,16 +229,31 @@ paths:
               $ref: '#/components/schemas/OtpVerify'
         required: true
       security:
-      - cookieAuth: []
-      - basicAuth: []
       - {}
       responses:
         '200':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Customer'
+                $ref: '#/components/schemas/SignedIn'
           description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInError'
+          description: ''
+  /api/auth/sign-out/:
+    post:
+      operationId: api_auth_sign_out_create
+      description: End this session. The customer's other devices stay signed in.
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/batches/{batch_code}/certificate/:
     get:
       operationId: api_batches_certificate_retrieve
@@ -280,6 +315,33 @@ paths:
                 items:
                   $ref: '#/components/schemas/Offer'
           description: ''
+  /api/order-history/:
+    get:
+      operationId: api_order_history_retrieve
+      description: Your own orders, newest first, a page at a time.
+      parameters:
+      - in: query
+        name: before
+        schema:
+          type: integer
+        description: Only orders older than this id.
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderHistoryPage'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
   /api/orders/:
     get:
       operationId: api_orders_list
@@ -299,7 +361,9 @@ paths:
           description: ''
     post:
       operationId: api_orders_create
-      description: Place an order (create), then list/retrieve your own orders.
+      description: |-
+        Place an order. 200 is the order this `request_key` already placed; 409 means the
+        key belongs to an order with other details or a cancelled one; nothing was placed.
       tags:
       - api
       requestBody:
@@ -317,11 +381,56 @@ paths:
       security:
       - TokenAuth: []
       responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderRead'
+          description: ''
         '201':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrderCreate'
+                $ref: '#/components/schemas/OrderRead'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderConflict'
+          description: ''
+  /api/orders/{order_id}/payment/:
+    get:
+      operationId: api_orders_payment_retrieve
+      description: How one of your own orders is paid, with its fee and refunds.
+      parameters:
+      - in: path
+        name: order_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - api
+      security:
+      - TokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPayment'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentError'
           description: ''
   /api/orders/{order_id}/tracking/:
     get:
@@ -2322,11 +2431,26 @@ components:
       - code
       - min_subtotal
       - percent_off
+    OrderConflict:
+      type: object
+      description: Why the order was not placed, fit to show to the customer.
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
     OrderCreate:
       type: object
       description: Validates a checkout request and builds the Order with server-side
         totals.
       properties:
+        request_key:
+          type: string
+          description: Your own unique key for this order. Repeating it returns the
+            same order.
+          maxLength: 40
+          minLength: 10
+          pattern: ^[A-Za-z0-9_-]+$
         items:
           type: array
           items:
@@ -2342,6 +2466,97 @@ components:
       required:
       - address
       - items
+    OrderHistoryPage:
+      type: object
+      description: A page of past orders, and where the next one starts.
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderHistoryRow'
+        next_before:
+          type: integer
+          nullable: true
+          description: Send it as `before` for the older orders; null on the last
+            page.
+      required:
+      - next_before
+      - results
+    OrderHistoryProduct:
+      type: object
+      description: One product and pack size of a past order.
+      properties:
+        name:
+          type: string
+        form:
+          $ref: '#/components/schemas/FormEnum'
+        form_display:
+          type: string
+        pack_size_grams:
+          type: integer
+        quantity:
+          type: integer
+      required:
+      - form
+      - form_display
+      - name
+      - pack_size_grams
+      - quantity
+    OrderHistoryRow:
+      type: object
+      description: One past order. `amount` is what the customer pays, the cash fee
+        included.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status74dEnum'
+          readOnly: true
+        status_display:
+          type: string
+          readOnly: true
+        payment_method:
+          allOf:
+          - $ref: '#/components/schemas/PaymentMethodEnum'
+          readOnly: true
+        payment_due_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        payment_state:
+          $ref: '#/components/schemas/PaymentStateEnum'
+        payment_state_display:
+          type: string
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderHistoryProduct'
+      required:
+      - amount
+      - code
+      - created_at
+      - id
+      - payment_due_at
+      - payment_method
+      - payment_state
+      - payment_state_display
+      - products
+      - status
+      - status_display
     OrderItemInput:
       type: object
       properties:
@@ -2412,6 +2627,41 @@ components:
       - unit_price
       - variant
       - variant_sku
+    OrderPayment:
+      type: object
+      description: How one order is paid. `amount` is the order total plus the handling
+        fee.
+      properties:
+        payment_state:
+          $ref: '#/components/schemas/PaymentStateEnum'
+        payment_state_display:
+          type: string
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        handling_fee:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+        reference:
+          type: string
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderRefund'
+      required:
+      - amount
+      - handling_fee
+      - paid_at
+      - payment_state
+      - payment_state_display
+      - reference
+      - refunds
     OrderRead:
       type: object
       properties:
@@ -2497,6 +2747,49 @@ components:
       - ship_pincode
       - ship_state
       - status_display
+    OrderRefund:
+      type: object
+      description: Money going back to the customer. The staff's reason is not shown.
+      properties:
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        status:
+          allOf:
+          - $ref: '#/components/schemas/OrderRefundStatusEnum'
+          readOnly: true
+        status_display:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - amount
+      - created_at
+      - status
+      - status_display
+    OrderRefundStatusEnum:
+      enum:
+      - ON_ITS_WAY
+      - SENT_BACK
+      type: string
+      description: |-
+        * `ON_ITS_WAY` - On its way
+        * `SENT_BACK` - Sent back
+    OtpLimitError:
+      type: object
+      description: 'No code was sent: a limit was reached.'
+      properties:
+        detail:
+          type: string
+        retry_after:
+          type: integer
+          description: Seconds until a code can be asked for.
+      required:
+      - detail
+      - retry_after
     OtpRequest:
       type: object
       description: 'Body for ''send me a code'': just the phone number.'
@@ -2506,6 +2799,22 @@ components:
           maxLength: 20
       required:
       - phone
+    OtpSent:
+      type: object
+      description: A code is on its way.
+      properties:
+        detail:
+          type: string
+        expires_in:
+          type: integer
+          description: Seconds until the code stops working.
+        resend_in:
+          type: integer
+          description: Seconds until another code can be asked for.
+      required:
+      - detail
+      - expires_in
+      - resend_in
     OtpVerify:
       type: object
       description: 'Body for ''here is my code'': phone + code + the two consent flags.'
@@ -2919,6 +3228,24 @@ components:
           type: boolean
       required:
       - is_online_available
+    PaymentStateEnum:
+      enum:
+      - PAID
+      - CHECKING_PAYMENT
+      - AWAITING_PAYMENT
+      - PAYMENT_EXPIRED
+      - DUE_ON_DELIVERY
+      - PAID_ON_DELIVERY
+      - NOT_PAID
+      type: string
+      description: |-
+        * `PAID` - Paid
+        * `CHECKING_PAYMENT` - Your payment is being checked
+        * `AWAITING_PAYMENT` - Not paid yet
+        * `PAYMENT_EXPIRED` - The time to pay has passed
+        * `DUE_ON_DELIVERY` - To pay in cash on delivery
+        * `PAID_ON_DELIVERY` - Paid in cash on delivery
+        * `NOT_PAID` - Not paid
     PaymentStatusEnum:
       enum:
       - PENDING
@@ -3085,6 +3412,40 @@ components:
           $ref: '#/components/schemas/OutcomeEnum'
       required:
       - outcome
+    SignInError:
+      type: object
+      description: 'Why the request was refused. A bad field comes as `{"<field>":
+        ["<message>"]}` instead.'
+      properties:
+        detail:
+          type: string
+        phone:
+          type: array
+          items:
+            type: string
+        code:
+          type: array
+          items:
+            type: string
+        consent_fulfilment:
+          type: array
+          items:
+            type: string
+        consent_marketing:
+          type: array
+          items:
+            type: string
+    SignedIn:
+      type: object
+      description: 'The new session: the only answer that ever contains its token.'
+      properties:
+        token:
+          type: string
+        customer:
+          $ref: '#/components/schemas/Customer'
+      required:
+      - customer
+      - token
     StaffAuthResponse:
       type: object
       description: Shared success envelope returned by staff signup and sign-in.

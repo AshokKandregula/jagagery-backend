@@ -464,12 +464,12 @@ class StaffBatchViewSet(StaffAuthMixin,
                 'form': row.variant.form,
                 'pack_size_grams': row.variant.pack_size_grams,
                 'packs': row.quantity,
-                'allocated_kg': str(row.allocated_kg),
+                'allocated_kg': row.allocated_kg,
                 'is_sellable': row.is_sellable,
             }
             for row in batch.inventory_items.select_related('variant__product').all()
         ]
-        return Response({
+        return Response(StaffLotRecordSerializer({
             'id': batch.id,
             'code': batch.batch_code,
             'status': batch.status,
@@ -481,13 +481,11 @@ class StaffBatchViewSet(StaffAuthMixin,
                 float(batch.remaining_kg / batch.pressed_kg * 100), 1
             ) if batch.pressed_kg else 0,
             'purity_note': batch.purity_note,
-            'lab': StaffLabReportSerializer(report).data if report else None,
-            'origin': StaffLotOriginSerializer(origin).data if origin else None,
-            'production_log': StaffProductionStepSerializer(
-                batch.production_steps.all(), many=True,
-            ).data,
+            'lab': report,
+            'origin': origin,
+            'production_log': batch.production_steps.all(),
             'allocations': allocations,
-        })
+        }).data)
 
     @action(detail=True, methods=['post'])
     def close(self, request, pk=None):
