@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 # The leading dot means "from THIS app's models.py".
-from .models import Product, ProductVariant, Batch, InventoryItem
+from .models import Product, ProductVariant, Batch, InventoryItem, OrganicCertificate
 
 
 @admin.register(Product)
@@ -28,3 +28,8 @@ class BatchAdmin(admin.ModelAdmin):
 @admin.register(InventoryItem)
 class InventoryItemAdmin(admin.ModelAdmin):
     list_display = ['variant', 'batch', 'quantity', 'updated_at']
+
+
+@admin.register(OrganicCertificate)
+class OrganicCertificateAdmin(admin.ModelAdmin):
+    list_display = ['product', 'certifier', 'number', 'valid_until_on']

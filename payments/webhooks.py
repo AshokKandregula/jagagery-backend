@@ -7,6 +7,7 @@ from django.db import transaction
 from .gateway import GatewayPayment, GatewayRefund, MalformedEntity
 from .ledger import record_payments, record_refund
 from .models import Payment, PaymentAttempt, RazorpayEvent
+from .refunds import give_back_late_money
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,15 @@ def handle_event(event_id: str, body: dict) -> str:
         event.outcome = RazorpayEvent.Outcome.PROCESSED
         event.save(update_fields=['outcome'])
     return event.outcome
+
+
+def give_back_money_of(body: dict) -> None:
+    """Refund the event's payment if its order is cancelled or now paid in cash.
+
+    Call it after `handle_event`: Razorpay is never asked inside a transaction.
+    """
+    razorpay_order_id = GatewayPayment.from_entity(_entity(body, 'payment')).razorpay_order_id
+    give_back_late_money(Payment.objects.get(razorpay_order_id=razorpay_order_id).order_id)
 
 
 def _record(event_type, body):

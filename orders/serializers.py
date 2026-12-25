@@ -40,7 +40,16 @@ class OrderItemInputSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1)
 
 
-class OrderCreateSerializer(serializers.Serializer):
+class RequestKeySerializer(serializers.Serializer):
+    """The key that makes a checkout request safe to send again."""
+
+    request_key = serializers.RegexField(
+        r'^[A-Za-z0-9_-]+$', min_length=10, max_length=40, required=False, allow_blank=True,
+        help_text='Your own unique key for this order. Repeating it returns the same order.',
+    )
+
+
+class OrderCreateSerializer(RequestKeySerializer):
     """Validates a checkout request and builds the Order with server-side totals."""
 
     items = OrderItemInputSerializer(many=True)
@@ -144,6 +153,7 @@ class OrderCreateSerializer(serializers.Serializer):
             ship_pincode=address['pincode'], ship_state=address['state'],
             subtotal=subtotal, discount=discount, shipping=shipping, tax=tax, total=total,
             coupon_code=coupon_code,
+            request_key=validated_data.get('request_key', ''),
             payment_due_at=timezone.now() + PAYMENT_WINDOW if pays_online else None,
         )
         OrderItem.objects.bulk_create([

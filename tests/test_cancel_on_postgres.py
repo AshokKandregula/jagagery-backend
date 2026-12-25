@@ -1,7 +1,7 @@
-"""The staff cancel suite on a real PostgreSQL database.
+"""Cancelling and refunding on a real PostgreSQL database.
 
-`manage.py test` uses SQLite, which has no row locks, so two requests at the same moment
-(staff/cancel_lock_tests.py) can only be tested here.
+`manage.py test` uses SQLite, which has no row locks, so requests at the same moment
+(staff/cancel_lock_tests.py, payments/cancel_lock_tests.py) can only be tested here.
 """
 import os
 
@@ -22,6 +22,10 @@ def test_cancelling_an_order_works_on_postgres():
     failures = DiscoverRunner(interactive=False).run_tests([
         'staff.tests_cancel_stock',
         'staff.cancel_lock_tests',
+        'staff.tests_cancel_order',
+        'payments.tests_cancel',
+        'payments.tests_cash_switch',
+        'payments.cancel_lock_tests',
     ])
 
     assert failures == 0

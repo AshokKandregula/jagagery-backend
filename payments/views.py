@@ -22,7 +22,8 @@ from orders.models import Order
 
 from . import gateway
 from .ledger import PaymentRefused, confirm_payment, start_online_payment
-from .models import COD_HANDLING_FEE, Payment
+from .models import Payment, RazorpayEvent, handling_fee_for
+from .refunds import give_back_late_money
 from .serializers import (
     PaymentConfirmSerializer,
     PaymentCreateSerializer,
@@ -32,7 +33,7 @@ from .serializers import (
     RazorpayEventOutcomeSerializer,
 )
 from .signatures import webhook_signature_ok
-from .webhooks import handle_event
+from .webhooks import give_back_money_of, handle_event
 
 logger = logging.getLogger(__name__)
 
@@ -96,9 +97,10 @@ class PaymentViewSet(viewsets.GenericViewSet):
         is_new = not Payment.objects.filter(order=order).exists()
         if order.payment_method == Order.PaymentMethod.COD:
             # Asked twice when the first answer was lost: the same payment, one fee.
+            fee = handling_fee_for(order)
             payment, _ = Payment.objects.get_or_create(order=order, defaults={
-                'provider': Payment.Provider.COD, 'handling_fee': COD_HANDLING_FEE,
-                'amount': order.total + COD_HANDLING_FEE,
+                'provider': Payment.Provider.COD, 'handling_fee': fee,
+                'amount': order.total + fee,
             })
         else:
             if is_new and order.total > 0 and not gateway.is_configured():
@@ -142,6 +144,7 @@ class PaymentViewSet(viewsets.GenericViewSet):
         except gateway.GatewayError as exc:
             logger.error('Order %s: payment could not be checked. %s', payment.order.code, exc)
             return _detail(NO_ANSWER, status.HTTP_503_SERVICE_UNAVAILABLE)
+        give_back_late_money(payment.order_id)
         return Response(PaymentSerializer(payment).data)
 
 
@@ -175,7 +178,10 @@ class RazorpayWebhookView(APIView):
             logger.warning('Refused a Razorpay event: it has no X-Razorpay-Event-Id header')
             return _detail('Missing event id.', status.HTTP_400_BAD_REQUEST)
         try:
-            outcome = handle_event(event_id, json.loads(request.body))
+            event = json.loads(request.body)
+            outcome = handle_event(event_id, event)
+            if outcome == RazorpayEvent.Outcome.PROCESSED:
+                give_back_money_of(event)
         except (json.JSONDecodeError, gateway.MalformedEntity):
             logger.exception('A signed Razorpay event could not be read')
             return _detail('Unreadable event.', status.HTTP_400_BAD_REQUEST)

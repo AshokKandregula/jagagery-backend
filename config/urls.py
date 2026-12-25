@@ -19,7 +19,7 @@ from django.urls import path, include
 
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-from .views import HealthView
+from .views import HealthView, SellerView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -28,6 +28,7 @@ urlpatterns = [
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
     path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     path('api/health/', HealthView.as_view(), name='health'),   # liveness probe for monitors
+    path('api/seller/', SellerView.as_view(), name='seller'),   # shop facts for customers
     path('api/', include('catalog.urls')),        # catalog API routes -> /api/products/ ...
     path('api/', include('orders.urls')),         # order/address API  -> /api/orders/ ...
     path('api/', include('payments.urls')),       # payments API       -> /api/payments/ ...

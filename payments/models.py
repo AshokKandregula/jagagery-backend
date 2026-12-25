@@ -23,6 +23,17 @@ from .paise import from_paise
 COD_HANDLING_FEE = Decimal('25.00')   # design: "Cash on delivery · ₹25 handling fee"
 
 
+def handling_fee_for(order: Order) -> Decimal:
+    """What this order costs on top of its total because of how it is paid."""
+    is_cash = order.payment_method == Order.PaymentMethod.COD
+    return COD_HANDLING_FEE if is_cash else Decimal('0.00')
+
+
+def cash_amount_for(order: Order) -> Decimal:
+    """What this order costs when it is paid in cash on delivery."""
+    return order.total + COD_HANDLING_FEE
+
+
 class Payment(models.Model):
     """What one order owes, and whether it is paid."""
 
@@ -47,6 +58,8 @@ class Payment(models.Model):
     provider_ref = models.CharField(max_length=64, blank=True)   # the Razorpay payment that paid
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    # Set when the payment that paid went back and a second one took its place.
+    taken_over_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f'{self.order.code} · {self.provider} · {self.status}'
@@ -55,7 +68,8 @@ class Payment(models.Model):
     def can_be_paid_now(self):
         """True if the customer may open the Razorpay window for this payment."""
         return (
-            self.razorpay_order_id is not None
+            self.provider == self.Provider.RAZORPAY
+            and self.razorpay_order_id is not None
             and self.status != self.Status.PAID
             and may_be_paid(self.order)
             and not self.has_authorized_attempt
@@ -71,6 +85,14 @@ def may_be_paid(order) -> bool:
     """An order can be paid until it is cancelled or its time to pay has passed."""
     in_time = order.payment_due_at is None or timezone.now() < order.payment_due_at
     return order.status == Order.Status.PENDING and in_time
+
+
+def may_switch_to_cash(order) -> bool:
+    """An unpaid online order can become cash on delivery, unless a bank holds its money."""
+    if order.payment_due_at is None or not may_be_paid(order):
+        return False
+    payment = Payment.objects.filter(order=order).first()
+    return payment is None or not payment.has_authorized_attempt
 
 
 class PaymentAttemptQuerySet(models.QuerySet):
@@ -96,6 +118,10 @@ class PaymentAttemptQuerySet(models.QuerySet):
             .annotate(owed_paise=F('amount_paise') - already_back)
             .filter(owed_paise__gt=0)
         )
+
+    def without_a_failed_refund(self):
+        """Leaves out money whose refund Razorpay refused: a person decides about that."""
+        return self.exclude(refunds__status=PaymentRefund.Status.FAILED)
 
 
 class PaymentAttempt(models.Model):
@@ -125,6 +151,10 @@ class PaymentAttempt(models.Model):
 
     def __str__(self):
         return f'{self.razorpay_payment_id} · {self.status}'
+
+    @property
+    def amount(self):
+        return from_paise(self.amount_paise)
 
     @property
     def refundable_paise(self):

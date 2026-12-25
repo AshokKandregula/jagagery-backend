@@ -6,6 +6,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .seller import SellerSerializer, seller_facts
+
 
 class HealthView(APIView):
     """Liveness probe: answers 200 while the API process is up.
@@ -28,3 +30,14 @@ class HealthView(APIView):
     )
     def get(self, request):
         return Response({'status': 'ok'})
+
+
+class SellerView(APIView):
+    """Facts about the shop for the product page and the help pages."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(responses=SellerSerializer)
+    def get(self, request):
+        return Response(SellerSerializer(seller_facts()).data)

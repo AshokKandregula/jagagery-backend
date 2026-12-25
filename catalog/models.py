@@ -5,12 +5,28 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
+from .organic import NOT_CERTIFIED_MESSAGE, ORGANIC_PATTERN, says_organic
+
 
 # GST rate limits, shared by the model and the API so both give the same answer.
 GST_RATE_MIN = Decimal('0')
 GST_RATE_MAX = Decimal('28')
 GST_RATE_DEFAULT = Decimal('5.00')
 GST_RATE_RANGE_MESSAGE = 'GST rate must be between 0 and 28.'
+
+
+class ProductQuerySet(models.QuerySet):
+    def in_the_shop(self, on_date=None):
+        """Published products, without those that say organic and cannot prove it."""
+        claims_organic = (
+            models.Q(name__iregex=ORGANIC_PATTERN)
+            | models.Q(subtitle__iregex=ORGANIC_PATTERN)
+            | models.Q(description__iregex=ORGANIC_PATTERN)
+        )
+        is_certified = models.Q(
+            organic_certificate__valid_until_on__gte=on_date or timezone.localdate(),
+        )
+        return self.filter(~claims_organic | is_certified, is_published=True)
 
 
 class Product(models.Model):
@@ -54,9 +70,14 @@ class Product(models.Model):
         ],
     )
 
+    # Printed on the label. Empty means nobody has recorded it yet.
+    country_of_origin = models.CharField(max_length=60, blank=True)
+
     # Timestamps Django fills in automatically.
     created_at = models.DateTimeField(auto_now_add=True)  # set once, when created
     updated_at = models.DateTimeField(auto_now=True)      # updated on every save
+
+    objects = ProductQuerySet.as_manager()
 
     class Meta:
         ordering = ['name']  # default sort order when listing products
@@ -73,6 +94,45 @@ class Product(models.Model):
             raise ValidationError(
                 'Cannot publish: this product needs at least one active variant.'
             )
+        if self.is_published and self.claims_organic_without_proof:
+            raise ValidationError(NOT_CERTIFIED_MESSAGE)
+
+    @property
+    def valid_organic_certificate(self):
+        certificate = getattr(self, 'organic_certificate', None)
+        return certificate if certificate and certificate.is_valid else None
+
+    @property
+    def is_in_shop(self):
+        """The same rule as `in_the_shop`, for one product already loaded."""
+        return self.is_published and not self.claims_organic_without_proof
+
+    @property
+    def claims_organic_without_proof(self):
+        return (
+            says_organic(self.name, self.subtitle, self.description)
+            and self.valid_organic_certificate is None
+        )
+
+
+class OrganicCertificate(models.Model):
+    """Proof that a product may be called organic, until its last valid day."""
+
+    product = models.OneToOneField(
+        Product, on_delete=models.CASCADE, related_name='organic_certificate',
+    )
+    number = models.CharField(max_length=60)
+    certifier = models.CharField(max_length=160)
+    valid_until_on = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'{self.certifier} · {self.number}'
+
+    @property
+    def is_valid(self):
+        return self.valid_until_on >= timezone.localdate()
 
 
 class ProductVariant(models.Model):
@@ -150,7 +210,9 @@ class InventoryItemQuerySet(models.QuerySet):
     def sellable(self, on_date=None):
         day = on_date or timezone.localdate()
         return self.filter(
-            variant__product__is_published=True,
+            # A subquery: checkout locks these rows, and PostgreSQL cannot lock a row
+            # joined to a certificate that may be missing.
+            variant__product__in=Product.objects.in_the_shop(day),
             variant__is_active=True,
             quantity__gt=0,
             batch__status=Batch.Status.OPEN,
@@ -196,7 +258,7 @@ class InventoryItem(models.Model):
     @property
     def is_sellable(self):
         return bool(
-            self.variant.product.is_published
+            self.variant.product.is_in_shop
             and self.variant.is_active
             and self.quantity > 0
             and self.batch.status == Batch.Status.OPEN

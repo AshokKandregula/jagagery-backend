@@ -160,6 +160,7 @@ payment says it is not available.
 | `RAZORPAY_WEBHOOK_SECRET` | The secret typed into Razorpay's webhook form |
 | `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` | The old webhook secret while changing it; empty otherwise |
 | `RAZORPAY_CURRENCY` | `INR` when not set |
+| `RAZORPAY_SEND_PHONE` | `True` fills the customer's phone number in on Razorpay's window. Off when not set; turn it on only once the privacy page names it |
 
 `python manage.py reconcile_payments` finds payments we never heard about and cancels online orders nobody paid
 (45 minutes to start paying, 15 more to finish), returning their stock. **Schedule it every five to ten minutes**;
