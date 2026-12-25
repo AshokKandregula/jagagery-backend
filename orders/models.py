@@ -10,6 +10,7 @@ trust amounts sent by the client — a browser could lie about the price.
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import models
 
 from accounts.models import Customer
@@ -122,6 +123,8 @@ class Order(models.Model):
     # Set while an online order is unpaid: the customer must start paying before this.
     # Empty once paid or cancelled, for cash on delivery, and for orders older than this field.
     payment_due_at = models.DateTimeField(null=True, blank=True)
+    # The client's own key for the request that placed this order; empty if it sent none.
+    request_key = models.CharField(max_length=40, blank=True, default='')
 
     objects = OrderQuerySet.as_manager()
 
@@ -132,6 +135,10 @@ class Order(models.Model):
             models.CheckConstraint(
                 condition=models.Q(payment_due_at__isnull=True) | models.Q(status='PENDING'),
                 name='payment_due_only_while_pending',
+            ),
+            models.UniqueConstraint(
+                fields=['customer', 'request_key'], condition=~models.Q(request_key=''),
+                name='one_order_per_request_key',
             ),
         ]
 
@@ -150,6 +157,47 @@ class Order(models.Model):
         if self.payment_due_at is not None:
             return 'Awaiting payment'
         return self.get_status_display()
+
+
+class Cancellation(models.Model):
+    """Who cancelled an order, when and why. One row per order: it is cancelled once.
+
+    Orders cancelled before this was recorded have none.
+    """
+
+    class By(models.TextChoices):
+        CUSTOMER = 'CUSTOMER', 'The customer'
+        MILL = 'MILL', 'The mill'
+        SHOP = 'SHOP', 'Automatic'
+
+    class Reason(models.TextChoices):
+        CHANGED_MIND = 'CHANGED_MIND', 'I changed my mind'
+        ORDERED_BY_MISTAKE = 'ORDERED_BY_MISTAKE', 'I ordered by mistake'
+        WRONG_DETAILS = 'WRONG_DETAILS', 'The address or phone number is wrong'
+        TOO_SLOW = 'TOO_SLOW', 'It takes too long'
+        CUSTOMER_ASKED = 'CUSTOMER_ASKED', 'The customer asked for it'
+        OUT_OF_STOCK = 'OUT_OF_STOCK', 'Not enough stock'
+        CANNOT_DELIVER = 'CANNOT_DELIVER', 'We cannot deliver there'
+        OTHER = 'OTHER', 'Another reason'
+        NOT_GIVEN = 'NOT_GIVEN', 'No reason given'
+        NOT_PAID = 'NOT_PAID', 'Not paid in time'
+        REFUNDED = 'REFUNDED', 'Refunded in full'
+
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='cancellation')
+    cancelled_by = models.CharField(max_length=20, choices=By.choices)
+    staff = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='order_cancellations',
+    )
+    reason = models.CharField(max_length=20, choices=Reason.choices)
+    note = models.CharField(max_length=200, blank=True)   # for staff only
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f'{self.order} · {self.cancelled_by}'
 
 
 class OrderItem(models.Model):

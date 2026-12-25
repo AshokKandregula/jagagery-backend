@@ -1,5 +1,7 @@
 """Address book + checkout endpoints. All require a logged-in customer."""
 
+from django.db import transaction
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -7,6 +9,7 @@ from rest_framework.response import Response
 from accounts.authentication import CustomerTokenAuthentication
 
 from .models import Address, Order, WholesaleQuote
+from .request_key import OrderConflictSerializer, find_placed_order
 from .serializers import (
     AddressSerializer,
     OrderCreateSerializer,
@@ -57,13 +60,25 @@ class OrderViewSet(mixins.CreateModelMixin,
         context['customer'] = self.request.user   # the checkout serializer needs this
         return context
 
+    @extend_schema(
+        request=OrderCreateSerializer,
+        responses={
+            200: OrderReadSerializer, 201: OrderReadSerializer, 409: OrderConflictSerializer,
+        },
+    )
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
-        # Validate + build with the WRITE serializer, then respond with the READ shape.
-        writer = self.get_serializer(data=request.data)
-        writer.is_valid(raise_exception=True)
-        order = writer.save()
+        """Place an order. 200 is the order this `request_key` already placed; 409 means the
+        key belongs to an order with other details or a cancelled one; nothing was placed."""
+        # Before any other check: stock or a coupon may have run out since the first try.
+        order = find_placed_order(request.user, request.data)
+        is_new = order is None
+        if is_new:
+            writer = self.get_serializer(data=request.data)
+            writer.is_valid(raise_exception=True)
+            order = writer.save()
         reader = OrderReadSerializer(order, context=self.get_serializer_context())
-        return Response(reader.data, status=201)
+        return Response(reader.data, status=201 if is_new else 200)
 
 
 class WholesaleQuoteViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):

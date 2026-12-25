@@ -10,10 +10,11 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
-from orders.models import Order
-from orders.stock import return_stock
+from orders.cancellation import may_cancel, record_cancellation
+from orders.models import Cancellation, Order
 
 from . import gateway
 from .models import Payment, PaymentAttempt, PaymentRefund, may_be_paid
@@ -32,6 +33,9 @@ _PROGRESS = [
     PaymentAttempt.Status.AUTHORIZED,
     PaymentAttempt.Status.CAPTURED,
 ]
+
+# What Razorpay took on. One that failed or has no answer yet is an alert for staff.
+REAL_REFUNDS = [PaymentRefund.Status.PENDING, PaymentRefund.Status.PROCESSED]
 
 _OPEN_REFUND = {PaymentRefund.Status.REQUESTED, PaymentRefund.Status.PENDING}
 
@@ -91,6 +95,8 @@ def _settle_free_order(order):
 def _attach_razorpay_order(order, razorpay_order_id):
     """Keep the first Razorpay order; one opened by a request that came second is never used."""
     locked = Order.objects.select_for_update().get(pk=order.pk)
+    if locked.payment_method == Order.PaymentMethod.COD:
+        raise PaymentRefused('This order is paid in cash on delivery now.')
     _refuse_unless_payable(locked)
     payment, _ = Payment.objects.select_for_update().get_or_create(order=locked, defaults={
         'provider': Payment.Provider.RAZORPAY, 'amount': locked.total,
@@ -144,7 +150,9 @@ def record_payments(payment_pk: int, results: list[gateway.GatewayPayment]) -> P
         if result.razorpay_order_id != payment.razorpay_order_id:
             raise PaymentRefused('This payment belongs to another order.')
         attempt = _record_attempt(payment, result)
-        if payment.status != Payment.Status.PAID:
+        # Money that still arrives for an order now paid in cash never pays it: it goes back.
+        is_cash = payment.provider == Payment.Provider.COD
+        if payment.status != Payment.Status.PAID and not is_cash:
             _apply(payment, attempt, is_refunded=result.refunded_paise > 0)
     return payment
 
@@ -190,10 +198,18 @@ def _mark_paid(payment, attempt):
     payment.save(update_fields=['status', 'paid_at', 'provider_ref'])
     order = payment.order
     if order.status == Order.Status.CANCELLED:
-        logger.error('Order %s was paid after it was cancelled: refund it', order.code)
+        logger.error('Order %s was paid after it was cancelled', order.code)
     else:
         order.payment_due_at = None
         order.save(update_fields=['payment_due_at'])
+
+
+def cancel_locked_order(order: Order, **who_and_why) -> None:
+    """Every cancel ends here. Call it while the order's row is locked."""
+    record_cancellation(order, **who_and_why)
+    Payment.objects.filter(order=order, provider=Payment.Provider.RAZORPAY).exclude(
+        status=Payment.Status.PAID,
+    ).update(status=Payment.Status.FAILED)
 
 
 @transaction.atomic
@@ -209,17 +225,22 @@ def release_unpaid_order(order_pk: int) -> bool:
     payment = Payment.objects.filter(order=order).first()
     if payment is not None and payment.has_authorized_attempt:
         return False
-    order.status = Order.Status.CANCELLED
-    order.payment_due_at = None
-    order.save(update_fields=['status', 'payment_due_at'])
-    return_stock(order)
-    Payment.objects.filter(order=order).update(status=Payment.Status.FAILED)
+    cancel_locked_order(
+        order, by=Cancellation.By.SHOP, reason=Cancellation.Reason.NOT_PAID,
+    )
     return True
 
 
 @transaction.atomic
 def record_refund(result: gateway.GatewayRefund) -> None:
-    """Write what Razorpay reported about a refund: ours, or one made in its dashboard."""
+    """Write what Razorpay reported about a refund: ours, or one made in its dashboard.
+
+    An order whose whole payment went back is cancelled, unless it was already shipped.
+    """
+    # The order first, as everywhere: this may cancel it.
+    order = Order.objects.select_for_update().get(
+        payment__attempts__razorpay_payment_id=result.razorpay_payment_id,
+    )
     attempt = PaymentAttempt.objects.select_for_update().get(
         razorpay_payment_id=result.razorpay_payment_id,
     )
@@ -228,7 +249,7 @@ def record_refund(result: gateway.GatewayRefund) -> None:
         or attempt.refunds.filter(idempotency_key=result.receipt).first()
     )
     if refund is None:
-        attempt.refunds.create(
+        refund = attempt.refunds.create(
             # A staff key cannot contain a colon, so this can never clash with one.
             idempotency_key=f'razorpay:{result.id}', razorpay_refund_id=result.id,
             amount_paise=result.amount_paise, status=result.status,
@@ -238,6 +259,44 @@ def record_refund(result: gateway.GatewayRefund) -> None:
         refund.razorpay_refund_id = result.id
         refund.status = result.status
         refund.save(update_fields=['razorpay_refund_id', 'status', 'updated_at'])
+    if _was_the_whole_price(attempt):
+        _go_on_without(attempt, order, refund)
+
+
+def _was_the_whole_price(attempt):
+    """True if this attempt paid its order and Razorpay took on refunding all of it."""
+    payment = attempt.payment
+    refunds = attempt.refunds.filter(status__in=REAL_REFUNDS)
+    refunded_paise = refunds.aggregate(sum=Sum('amount_paise'))['sum'] or 0
+    return (
+        payment.status == Payment.Status.PAID
+        and payment.provider_ref == attempt.razorpay_payment_id
+        and refunded_paise >= attempt.amount_paise
+    )
+
+
+def _go_on_without(attempt, order, refund):
+    """The payment of this order went back. If that was done at Razorpay and we still hold a
+    second one, that one pays the order now. Otherwise the order is cancelled, unless it was
+    already shipped: staff who refund the paying payment mean the order itself."""
+    payment = attempt.payment
+    captured = payment.attempts.filter(status=PaymentAttempt.Status.CAPTURED)
+    price = to_paise(payment.amount)
+    other = next((one for one in captured if one.refundable_paise == price), None)
+    # Decided from every refund that sent it back, not from the one that was reported last.
+    is_all_from_staff = not attempt.refunds.filter(
+        status__in=REAL_REFUNDS, requested_by=None,
+    ).exists()
+    if other is not None and not is_all_from_staff:
+        payment.provider_ref = other.razorpay_payment_id
+        payment.taken_over_at = timezone.now()
+        payment.save(update_fields=['provider_ref', 'taken_over_at'])
+    elif may_cancel(order.status, Cancellation.By.SHOP):
+        staff = refund.requested_by
+        cancel_locked_order(
+            order, by=Cancellation.By.MILL if staff else Cancellation.By.SHOP,
+            reason=Cancellation.Reason.REFUNDED, note=refund.reason, staff=staff,
+        )
 
 
 def ask_razorpay_about_refunds(attempt: PaymentAttempt) -> None:
